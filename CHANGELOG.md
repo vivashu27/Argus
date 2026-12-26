@@ -5,8 +5,45 @@ All notable changes to Argus are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-26
+
+Files and components that Argus skipped without saying so. One unreadable file could
+hide every other finding of its kind, and `check` could pass without checking anything.
+
+### Changed — action may be needed
+
+- **CI that passed because nothing was checked can now fail.** `argus check` and
+  `argus rule test` given a path to a file, and `check` given an AASB number, used to
+  exit 0 without looking at anything.
+- **Every scanning command prepares its scan the same way.** `check`, `review` and
+  `rule test` now accept a path to a file, reject a missing path, and apply the
+  `argus.yaml` path, accepted risks and weights and the triage file, as `scan` does.
+  `check` still runs the check you name even if `argus.yaml` excludes it.
+- **Hook evidence changed, so triage entries for hook findings may go stale once.**
+  The report lists any that did; run `triage add` again for those.
+
 ### Fixed
 
+- **One bad file can no longer hide the rest.** An oversized or deeply nested
+  `settings.json`, or one Skill with an impossible date in its frontmatter, aborted
+  discovery of every MCP server, hook or Skill, and the score went *up*. Each file now
+  fails alone.
+- **Files that could not be read or parsed are always listed.** Oversized Skill and hook
+  scripts, malformed `.mcp.json` files and unparseable Skill frontmatter were skipped
+  silently. Secret checks report `MANUAL` for a file they could not read, and
+  CLAUDE-009 does so for a malformed Claude Desktop config instead of passing it.
+- **`--no-user-scope` no longer reads `~/.claude/agents`.**
+- **Hook findings cite the real file and line.** A match in a hook's script was reported
+  one or more lines off, and a match in the command was attributed to the script.
+  MCP-011 no longer gives a line number in a config it had re-serialised.
+- **`check 2.3` and `--check 2.3` work.** AASB numbers were accepted but ran nothing,
+  and exited 0. `--exclude` takes them too.
+- **Partial scans do not call triage entries stale** when their check did not run.
+- **`review` accounts for every component.** One that was refused, empty or past
+  `--limit` was missing from the report; it is now `MANUAL` with the reason. The model
+  is told when files were left out of a component.
+- **Parallel reviews with a model that rejects `temperature`** failed for all but the
+  first worker.
 - **`triage add` accepts custom rule findings.** It rejected every `CUSTOM-*`
   finding with "unknown check in report", so a false positive from a rule could
   not be suppressed.
@@ -144,6 +181,8 @@ again. Scores rise for any environment that had them.
 Initial release: the AASB v1.0 benchmark, custom `.argus` rules, triage, LLM review,
 and terminal, JSON, YAML, CSV, Markdown, HTML and SARIF reports.
 
+[Unreleased]: https://github.com/vivashu27/Argus/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/vivashu27/Argus/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/vivashu27/Argus/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vivashu27/Argus/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/vivashu27/Argus/compare/v1.1.0...v1.2.0
