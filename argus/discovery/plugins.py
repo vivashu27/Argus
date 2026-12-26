@@ -11,9 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..core.exceptions import ArgusError
 from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, iter_files, read_json, read_text
+from ..core.safe_io import iter_files
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -24,25 +23,25 @@ BUNDLED_SUFFIXES = (".md", ".json", ".sh", ".py", ".js", ".ts", ".ps1", ".yaml",
 FIRST_PARTY_MARKETPLACES = frozenset({"claude-plugins-official", "anthropic-official"})
 
 
-def _read_manifest(plugin_dir: Path) -> tuple[dict[str, Any], Path | None]:
+def _read_manifest(
+    plugin_dir: Path, context: DiscoveryContext
+) -> tuple[dict[str, Any], Path | None]:
     for candidate in (
         plugin_dir / ".claude-plugin" / "plugin.json",
         plugin_dir / "plugin.json",
         plugin_dir / ".claude-plugin" / "marketplace.json",
     ):
-        if candidate.is_file() and is_readable(candidate):
-            data = read_json(candidate)
-            if isinstance(data, dict):
-                return data, candidate
+        document = context.load_json(candidate)
+        if document and isinstance(document.data, dict):
+            return document.data, candidate
     return {}, None
 
 
-def _bundled_files(plugin_dir: Path) -> list[dict[str, str]]:
+def _bundled_files(plugin_dir: Path, context: DiscoveryContext) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     for path in iter_files(plugin_dir, max_depth=4, suffixes=BUNDLED_SUFFIXES, max_files=120):
-        try:
-            text = read_text(path)
-        except (OSError, ValueError, ArgusError):
+        text = context.load_text(path)
+        if text is None:
             continue
         try:
             relative = str(path.relative_to(plugin_dir))
@@ -73,12 +72,10 @@ def discover(context: DiscoveryContext) -> list[Asset]:
     context.record_root(root)
 
     known: dict[str, Any] = {}
-    known_file = root / "known_marketplaces.json"
-    if known_file.is_file() and is_readable(known_file):
-        data = read_json(known_file)
-        if isinstance(data, dict):
-            registry = data.get("marketplaces")
-            known = registry if isinstance(registry, dict) else data
+    document = context.load_json(root / "known_marketplaces.json")
+    if document and isinstance(document.data, dict):
+        registry = document.data.get("marketplaces")
+        known = registry if isinstance(registry, dict) else document.data
 
     marketplaces_dir = root / "marketplaces"
     if not marketplaces_dir.is_dir():
@@ -104,16 +101,14 @@ def discover(context: DiscoveryContext) -> list[Asset]:
         for plugin_dir in candidates:
             if not plugin_dir.is_dir() or plugin_dir.is_symlink():
                 continue
-            manifest, manifest_path = _read_manifest(plugin_dir)
+            manifest, manifest_path = _read_manifest(plugin_dir, context)
             name = str(manifest.get("name") or plugin_dir.name)
-            files = _bundled_files(plugin_dir)
+            files = _bundled_files(plugin_dir, context)
 
-            mcp_config: dict[str, Any] = {}
-            plugin_mcp = plugin_dir / ".mcp.json"
-            if plugin_mcp.is_file() and is_readable(plugin_mcp):
-                data = read_json(plugin_mcp)
-                if isinstance(data, dict):
-                    mcp_config = data
+            document = context.load_json(plugin_dir / ".mcp.json")
+            mcp_config: dict[str, Any] = (
+                document.data if document and isinstance(document.data, dict) else {}
+            )
 
             assets.append(
                 Asset(

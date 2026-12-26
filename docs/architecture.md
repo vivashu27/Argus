@@ -99,6 +99,9 @@ nothing else needs updating.
 - **Never do discovery.** Checks receive already-collected assets. The engine owns every
   filesystem read so limits and symlink policy are enforced in one place.
 - **Redact before constructing evidence.** Nothing downstream re-redacts.
+- **Pass `asset=` with `line=`** to `self.evidence` when the line is a line of
+  `asset.text`. That text may join several files or be a reconstruction, and
+  `Asset.locate` turns the line into the real file and line, or into no line at all.
 - **Emit one finding per asset**, so reports can name the specific server, Skill or file
   at fault rather than the category.
 
@@ -133,10 +136,15 @@ category owns.
 
 | Condition | Result |
 |---|---|
-| Malformed JSON/YAML | Asset retained with `malformed: True`; raw text still scanned |
+| Malformed JSON/YAML | Recorded in `metadata.unreadable_paths`; settings files and Skills keep their asset, and raw text is still scanned |
+| JSON nested past 100 levels | Containers below that depth are emptied; the rest of the file is scanned |
 | Unreadable file | Recorded in `metadata.unreadable_paths`, surfaced in every report |
 | File over the size cap | Skipped and recorded; never partially parsed |
 | Check raises | `ERROR` finding; scan continues; excluded from coverage denominator |
 | Discoverer raises | Recorded in `DiscoveryContext.errors`; other discoverers continue |
+
+Discoverers read files through `DiscoveryContext.load_text` and `load_json`, which never
+raise and do this recording. A discoverer that opens a file itself can be aborted by one
+hostile file, hiding everything else it would have found.
 
 Coverage is reported honestly: `passed / (total − not_applicable − errors)`.

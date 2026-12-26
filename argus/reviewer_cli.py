@@ -9,7 +9,6 @@ accident.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from .core.models import Asset, Target
@@ -17,21 +16,6 @@ from .discovery import discover_all
 from .review.payload import Payload, UnsafePayload, build
 from .review.reviewer import Review, review
 from .rules.providers import Provider
-
-
-@dataclass
-class ReviewRun:
-    """Everything one ``argus review`` invocation produced."""
-
-    payloads: list[Payload] = field(default_factory=list)
-    reviews: list[Review] = field(default_factory=list)
-    #: Assets that could not be prepared, with why. Never silently dropped: a
-    #: component missing from a review is not a component that passed.
-    refused: list[tuple[str, str]] = field(default_factory=list)
-
-    @property
-    def reviewed(self) -> int:
-        return sum(1 for r in self.reviews if r.usable)
 
 
 def prepare(
@@ -42,8 +26,12 @@ def prepare(
     targets: set[Target] | None = None,
     only: set[str] | None = None,
     limit: int = 0,
-) -> tuple[list[Payload], list[tuple[str, str]]]:
+) -> tuple[list[Payload], list[Review]]:
     """Discover reviewable assets and build their payloads.
+
+    Returns the payloads to send, and a finished :class:`Review` stating why for each
+    asset that will not be sent. Pass both on to the report: a component missing from it
+    would read as a component that passed.
 
     Separated from the sending step so the operator can be shown exactly what would
     leave the machine, and how much it will cost, before consenting to it.
@@ -54,19 +42,20 @@ def prepare(
     assets, _ = discover_all(project_root, wanted, home=home, user_scope=user_scope)
 
     payloads: list[Payload] = []
-    refused: list[tuple[str, str]] = []
+    refused: list[Review] = []
     for asset in _select(assets, wanted, only):
+        if limit and len(payloads) >= limit:
+            refused.append(Review(asset.asset_id, error=f"past --limit {limit}"))
+            continue
         try:
             payload = build(asset)
         except UnsafePayload as exc:
-            refused.append((asset.asset_id, str(exc)))
+            refused.append(Review(asset.asset_id, error=str(exc)))
             continue
         if not payload.body.strip():
-            refused.append((asset.asset_id, "nothing readable to review"))
+            refused.append(Review(asset.asset_id, error="nothing readable to review"))
             continue
         payloads.append(payload)
-        if limit and len(payloads) >= limit:
-            break
     return payloads, refused
 
 

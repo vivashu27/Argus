@@ -10,9 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..core.exceptions import ArgusError
 from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, iter_files, parse_yaml_text, read_text
+from ..core.safe_io import iter_files, parse_yaml_text
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -39,15 +38,12 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str, int]:
     return parsed, body, offset
 
 
-def _collect_scripts(skill_dir: Path) -> list[dict[str, Any]]:
+def _collect_scripts(skill_dir: Path, context: DiscoveryContext) -> list[dict[str, Any]]:
     """Inventory bundled executables. Contents are read as text, never run."""
     scripts: list[dict[str, Any]] = []
     for path in iter_files(skill_dir, max_depth=3, suffixes=SCRIPT_SUFFIXES, max_files=50):
-        try:
-            content = read_text(path)
-        except (OSError, ValueError, ArgusError):
-            # Unreadable or oversized scripts are skipped here; the caller records them
-            # so coverage stays honest rather than silently shrinking.
+        content = context.load_text(path)
+        if content is None:
             continue
         scripts.append({"path": str(path), "name": path.name, "text": content})
     return scripts
@@ -76,18 +72,14 @@ def _discover_dir(root: Path, scope: str, context: DiscoveryContext) -> list[Ass
 def _discover_skill(skill_dir: Path, scope: str, context: DiscoveryContext) -> Asset | None:
     """The Skill in ``skill_dir``, or None when it has no readable ``SKILL.md``."""
     skill_file = skill_dir / "SKILL.md"
-    if not skill_file.is_file():
-        return None
-    if not is_readable(skill_file):
-        context.record_unreadable(skill_file, "permission denied")
-        return None
-    try:
-        text = read_text(skill_file)
-    except (OSError, ValueError, ArgusError) as exc:
-        context.record_unreadable(skill_file, str(exc))
+    text = context.load_text(skill_file)
+    if text is None:
         return None
 
     frontmatter, body, body_offset = parse_frontmatter(text)
+    if body_offset and not frontmatter:
+        # The text is still scanned, but the tool grants in the header are unknown.
+        context.record_unreadable(skill_file, "frontmatter is empty or could not be parsed")
     name = str(frontmatter.get("name") or skill_dir.name)
     return Asset(
         asset_id=f"skill:{name}",
@@ -101,7 +93,7 @@ def _discover_skill(skill_dir: Path, scope: str, context: DiscoveryContext) -> A
             "allowed_tools": _allowed_tools(frontmatter),
             "body": body,
             "body_offset": body_offset,
-            "scripts": _collect_scripts(skill_dir),
+            "scripts": _collect_scripts(skill_dir, context),
         },
         text=text,
         text_is_verbatim=True,

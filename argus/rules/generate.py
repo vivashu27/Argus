@@ -1,7 +1,8 @@
 """Generate a ``.argus`` rule from a natural-language prompt.
 
-This is the only part of Argus that uses the network, and what it sends is worth
-being precise about: **your prompt and the rule schema, and nothing else.** No
+What this sends over the network is worth being precise about: **your prompt and the
+rule schema, and nothing else.** (``argus review`` is the command that sends scanned
+components.) No
 scanned configuration, no file contents, no hostname, no paths. Argus does not even
 need to have run a scan.
 

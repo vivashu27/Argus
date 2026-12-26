@@ -752,6 +752,11 @@ class DesktopBypassPermissions(Check):
 
         findings: list[Finding] = []
         for asset in assets:
+            if asset.data.get("malformed"):
+                findings.append(
+                    self.manual(asset.asset_id, "The configuration is not valid JSON.")
+                )
+                continue
             preferences = asset.data.get("preferences") or {}
             evidence = []
             for key, value in preferences.items():

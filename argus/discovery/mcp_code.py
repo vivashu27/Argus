@@ -28,7 +28,7 @@ from ..analysis.paths import TEST_MARKERS  # noqa: F401
 from ..analysis.paths import is_test_file as _is_test_file
 from ..core.exceptions import ArgusError
 from ..core.models import Asset
-from ..core.safe_io import iter_files, read_text
+from ..core.safe_io import iter_files, parse_json_text, read_text
 from .base import DiscoveryContext
 
 #: Interpreters that take the real entry point as an argument.
@@ -337,9 +337,7 @@ def _entry_points(root: Path) -> list[Path]:
     if not manifest.is_file():
         return []
     try:
-        import json
-
-        data = json.loads(read_text(manifest, MAX_FILE_BYTES))
+        data = parse_json_text(read_text(manifest, MAX_FILE_BYTES))
     except (ArgusError, OSError, ValueError):
         return []
     if not isinstance(data, dict):

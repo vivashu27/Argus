@@ -10,9 +10,8 @@ from __future__ import annotations
 import contextlib
 from pathlib import Path
 
-from ..core.exceptions import ArgusError
 from ..core.models import Asset, Target
-from ..core.safe_io import SKIP_DIRS, is_readable, read_text
+from ..core.safe_io import SKIP_DIRS
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -25,15 +24,10 @@ def discover(context: DiscoveryContext) -> list[Asset]:
 
     def add(path: Path, scope: str) -> None:
         resolved = str(path)
-        if resolved in seen or not path.is_file() or path.is_symlink():
+        if resolved in seen:
             return
-        if not is_readable(path):
-            context.record_unreadable(path, "permission denied")
-            return
-        try:
-            text = read_text(path)
-        except (OSError, ValueError, ArgusError) as exc:
-            context.record_unreadable(path, str(exc))
+        text = context.load_text(path, follow_symlink=False)
+        if text is None:
             return
         # Identify project files by their path relative to the root, not by name.
         # A monorepo has a CLAUDE.md per package and the repo root has both

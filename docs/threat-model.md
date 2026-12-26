@@ -120,7 +120,7 @@ These are enforced by tests, not just by intent:
 
 ### Residual risk from AI rule generation (`argus rule new` only)
 
-This command is the only network path in Argus, and it is not part of scanning:
+This command uses the network, as does `argus review`. Neither is part of scanning:
 
 - **What is sent is your prompt and the rule schema.** No scanned configuration, no
   file contents, no paths, no hostname. You can run it without having scanned

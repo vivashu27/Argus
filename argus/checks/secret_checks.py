@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from ..analysis import secrets
 from ..analysis.redaction import redact
+from ..core.exceptions import ArgusError
 from ..core.models import (
     Asset,
     Category,
@@ -68,15 +69,13 @@ def _owned_assets(context: CheckContext) -> list[Asset]:
 
 
 def _asset_text(asset: Asset) -> str:
+    """The text to scan. Raises when the asset is a file that cannot be read."""
     if asset.text:
         return asset.text
     if asset.data.get("kind") == "environment":
         return "\n".join(f"{k}={v}" for k, v in (asset.data.get("variables") or {}).items())
     if asset.path and asset.path.is_file():
-        try:
-            return read_text(asset.path)
-        except (OSError, ValueError):
-            return ""
+        return read_text(asset.path)
     return ""
 
 
@@ -93,7 +92,11 @@ class _SecretFamilyCheck(Check):
 
         findings: list[Finding] = []
         for asset in assets:
-            text = _asset_text(asset)
+            try:
+                text = _asset_text(asset)
+            except (OSError, ValueError, ArgusError) as exc:
+                findings.append(self.manual(asset.asset_id, f"Not scanned: {exc}"))
+                continue
             if not text:
                 continue
             matches = [m for m in secrets.scan_text(text) if m.kind in self.KINDS]

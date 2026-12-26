@@ -133,9 +133,9 @@ def run_scan(options: ScanOptions) -> ScanReport:
     # rules_only: rules match against assets, so they need the same inventory.
     # Review checks report a model's judgement about assets. Without a review they
     # would add a row per check to every ordinary scan saying nothing was looked at.
-    # Naming the category explicitly still returns them, with that reason attached.
+    # Naming the category or a check explicitly still returns them, with that reason attached.
     categories = options.categories
-    if categories is None and not options.reviews:
+    if categories is None and not options.reviews and not options.include_ids:
         categories = {c for c in Category if c is not Category.DYNAMIC}
 
     wanted = selection(
@@ -203,7 +203,19 @@ def run_scan(options: ScanOptions) -> ScanReport:
     if options.triage_path is not None:
         from .triage import apply_triage, load_triage
 
-        stale_triage = apply_triage(findings, load_triage(options.triage_path))
+        # An entry for a check that did not run is unjudged, not stale. One for a check
+        # that no longer exists, such as a deleted rule, is stale unless checks were named.
+        ran = {check.meta.check_id for check in checks}
+        known = {check.meta.check_id for check in all_checks()}
+        stale_triage = apply_triage(
+            findings,
+            [
+                entry
+                for entry in load_triage(options.triage_path)
+                if entry.check_id in ran
+                or (entry.check_id not in known and not options.include_ids)
+            ],
+        )
 
     # 8. Scoring
     summary = score_findings(

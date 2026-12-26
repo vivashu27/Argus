@@ -109,26 +109,30 @@ def _match_span(condition: Condition, value: str) -> tuple[int, int] | None:
     return None
 
 
-def _locate(asset: Asset, value: str, span: tuple[int, int] | None) -> int | None:
-    """The 1-based line in ``asset.path`` where the match sits, if that is knowable.
+def _locate(
+    asset: Asset, condition: Condition, value: str, span: tuple[int, int] | None
+) -> tuple[str, int | None]:
+    """The file the match sits in, and its 1-based line there if that is knowable.
 
     With no span — a negative operator matches by absence, so there is nothing to
     point at — this falls back to where the field itself begins, which is still a
     real position and still tells the reader what was read.
 
-    Requires the asset's text to be the file byte for byte. Where it is synthesised
-    for the analyzers — a re-serialised MCP config, a hook's command joined to its
-    script — an offset into it points at nothing the reader can open, so no line is
-    reported rather than a plausible wrong one.
+    :meth:`Asset.locate` decides whether a line of the asset's text means anything to
+    the reader. Where the text is not the file itself, a *field* value is not looked up
+    in it: a hook's matcher ``Bash`` would be found wherever its script says "Bash".
     """
-    if not asset.text_is_verbatim or not asset.text:
-        return None
-    base = asset.text.find(value)
+    where = str(asset.path) if asset.path else asset.source
+    if not (asset.text_is_verbatim or condition.source == "text"):
+        return where, None
+    text = asset.text or ""
+    base = text.find(value)
     if base < 0:
         # A derived value (a dict rendered ``k=v``, a normalised list element) need
         # not appear in the file at all.
-        return None
-    return asset.text.count("\n", 0, base + (span[0] if span else 0)) + 1
+        return where, None
+    path, line = asset.locate(text.count("\n", 0, base + (span[0] if span else 0)) + 1)
+    return (str(path) if path else where), line
 
 
 def _locate_in_record(
@@ -223,8 +227,7 @@ def evaluate_rule(rule: Rule, asset: Asset) -> tuple[bool, list[Evidence]]:
                 where = str(hit.origin["path"])
                 line = _locate_in_record(hit.origin, condition, hit.text, span)
             else:
-                where = str(asset.path) if asset.path else asset.source
-                line = _locate(asset, hit.text, span)
+                where, line = _locate(asset, condition, hit.text, span)
             evidence.append(
                 Evidence(
                     path=where,

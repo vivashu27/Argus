@@ -180,7 +180,7 @@ def render(report: ScanReport) -> str:
 
     if metadata.unreadable_paths:
         out.append("## Unreadable Paths\n")
-        out.append("These paths were discovered but could not be read, so coverage is incomplete.\n")
+        out.append("These paths were discovered but could not be read or parsed, so coverage is incomplete.\n")
         for entry in metadata.unreadable_paths:
             out.append(f"- `{entry}`")
         out.append("")

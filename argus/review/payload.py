@@ -19,9 +19,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from ..analysis import secrets
-from ..core.models import Asset, Target
+from ..core.models import Asset, Segment, Target
 
 #: Characters of one asset's body sent for review. Generous enough for a real
 #: SKILL.md or CLAUDE.md, bounded enough that a hostile file cannot run up a bill.
@@ -36,23 +37,6 @@ MAX_FILES = 8
 
 class UnsafePayload(RuntimeError):
     """A payload still contained a credential after redaction. Never sent."""
-
-
-@dataclass(frozen=True)
-class Segment:
-    """A region of the payload body that came from a real file.
-
-    Tracked in *lines* rather than byte offsets on purpose. Redaction rewrites whole
-    lines, so byte offsets shift under it while line numbers do not — mapping in
-    lines means the map survives the one transformation applied after it is built.
-    """
-
-    first_line: int
-    last_line: int
-    path: Path | None
-    #: Line in the source file matching ``first_line``. ``None`` where the region is
-    #: a header Argus composed, which belongs to the file but is not text from it.
-    source_line: int | None
 
 
 @dataclass
@@ -190,6 +174,12 @@ class _Body:
         self._parts.append(text)
         self._line += count
 
+    def add_omitted(self, files: list[Any]) -> None:
+        """Say how many files past ``MAX_FILES`` were left out. The prompt tells the model
+        that missing input is marked, so an unmarked gap would read as nothing there."""
+        if len(files) > MAX_FILES:
+            self.add(f"\n[... {len(files) - MAX_FILES} more file(s) not shown, truncated by Argus ...]")
+
     @property
     def text(self) -> str:
         return "".join(self._parts)
@@ -270,6 +260,7 @@ def _describe(asset: Asset) -> tuple[str, _Body]:
                 path=Path(raw) if raw else None,
                 source_line=1,
             )
+        body.add_omitted(data.get("scripts") or [])
         return "Claude Skill", body
 
     if asset.target is Target.INSTRUCTIONS:
@@ -317,6 +308,7 @@ def _describe(asset: Asset) -> tuple[str, _Body]:
         for path, text in (asset.code_files or [])[:MAX_FILES]:
             body.add(f"\n--- {path.name} ---")
             body.add(_truncate(text, MAX_FILE_CHARS), path=path, source_line=1)
+        body.add_omitted(asset.code_files or [])
         return "MCP server", body
 
     if asset.target is Target.PLUGINS:
@@ -333,6 +325,7 @@ def _describe(asset: Asset) -> tuple[str, _Body]:
                 path=Path(raw) if raw else None,
                 source_line=1,
             )
+        body.add_omitted(data.get("files") or [])
         return "Plugin", body
 
     body.add(asset.text or "", path=asset.path, source_line=1 if asset.text_is_verbatim else None)
