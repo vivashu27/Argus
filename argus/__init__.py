@@ -8,6 +8,6 @@ analyzed statically.
 Not affiliated with or certified by CIS, Anthropic, OpenAI, or any other organization.
 """
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 __benchmark__ = "AASB v1.1"
 __all__ = ["__version__", "__benchmark__"]
