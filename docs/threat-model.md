@@ -63,6 +63,12 @@ none:
 - **Hidden code it has no pattern for.** `SKILL-011` reads one JavaScript or Python file at
   a time. Code that builds the word `eval` from pieces, decodes in one file and runs in
   another, or sits in a file with an unusual extension will pass.
+- **Tool input that takes a detour.** `MCP-016` and `MCP-017` follow a value one step
+  back, inside one file. When that does not settle where it comes from, they say it could
+  not be traced rather than calling it safe.
+- **Credentials on very long lines.** Lines over 4,000 characters, such as minified code,
+  are searched for dangerous commands and injected instructions, but not for credentials.
+- **The second script of a hook.** For `bash a.sh b.py` only `a.sh` is read.
 - **Skills inside plugins.** Their files get the `PLUGIN-*` checks, not the `SKILL-*` ones.
 
 ### Deliberate limits
@@ -99,7 +105,7 @@ data through the scan, escape the scan root, or exhaust resources.
 | Symlink loop / escape | Directory symlinks are never traversed; escapes are reported as FS-006 | `core/safe_io.py` |
 | Memory exhaustion via huge file | 5 MiB read cap, enforced on the read, not just on `stat` | `core/safe_io.py` |
 | Special files (`/dev/zero`, FIFOs) | Regular-file check, since `stat` reports size 0 for these | `core/safe_io.py` |
-| ReDoS via crafted input | Lines over 4000 chars skipped, or patterns that scan them in linear time; no nested unbounded quantifiers | `analysis/*` |
+| ReDoS via crafted input | Patterns run on at most 4000 characters at a time, or scan in linear time; no nested unbounded quantifiers; at most 200 calls traced per server file | `analysis/*` |
 | Report flooding | Per-check finding caps; evidence snippets truncated to 200 chars | `analysis/redaction.py` |
 | Secret leakage through the report | Redaction at the point of detection, asserted across every reporter | `analysis/redaction.py` |
 | XSS in the HTML report | Every value HTML-escaped; report is self-contained with no external subresources | `reporters/html.py` |

@@ -232,6 +232,8 @@ def scan(
 
     try:
         report = run_scan(options)
+    except ArgusConfigError as exc:
+        _fail(str(exc))
     except ArgusScanError as exc:
         _fail(str(exc), EXIT_SCANNER_ERROR)
     except Exception as exc:  # noqa: BLE001 — surface as scanner error, not a traceback

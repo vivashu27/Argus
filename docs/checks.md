@@ -516,7 +516,7 @@ Two connected servers expose the same tool name, or a description refers to anot
 
 Server code builds a shell command or evaluated expression from interpolated input reachable through a tool parameter.
 
-**Detection rationale.** Every tool parameter is attacker-reachable: the model chooses the value, and the model can be steered by injected text in any document it reads. A shell sink with an interpolated argument is therefore remote code execution reachable from content, not just from a malicious user. Constant arguments and the argument-vector form of subprocess are not reported.
+**Detection rationale.** Every tool parameter is attacker-reachable: the model chooses the value, and the model can be steered by injected text in any document it reads. A shell sink given a parameter, or a string built from one, is therefore remote code execution reachable from content, not just from a malicious user. A variable is traced one step back; one that cannot be traced is a warning. Fixed arguments are informational, and the argument-vector form of subprocess is not reported.
 
 **Security impact.** Code execution as the user running the agent, from any content the model can be induced to read.
 

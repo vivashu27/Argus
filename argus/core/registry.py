@@ -98,6 +98,12 @@ def selection(
     return wanted
 
 
+def unknown_ids(ids: Iterable[str], metas: Iterable[CheckMeta]) -> list[str]:
+    """The IDs that name none of ``metas``, by check ID or AASB number."""
+    known = {name for meta in metas for name in (meta.check_id, meta.aasb)}
+    return [i for i in ids if i.strip().upper() not in known]
+
+
 def select(
     *,
     targets: Iterable[Target] | None = None,

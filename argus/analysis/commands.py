@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ..core.models import ThreatCategory
+from .lines import around, quote, search
 from .redaction import truncate
 
 
@@ -57,14 +58,23 @@ class _Rule:
 TIER_A: tuple[_Rule, ...] = (
     _Rule("rm-rf-root", "Recursive delete of a root or home path", Tier.A,
           ThreatCategory.DESTRUCTIVE_OPERATION,
-          re.compile(r"\brm\s+(?:-[a-zA-Z]*\s+)*-?[a-zA-Z]*[rR][a-zA-Z]*[fF][a-zA-Z]*\s+"
-                     r"(?:/\s*$|/\s|~|\$HOME|/\*)", re.I)),
+          re.compile(r"\brm\s+"
+                     # Recursive and force, in any order, spelling and number of flags.
+                     r"(?=(?:-\S+\s+)*-(?:[a-z]*r|-recursive\b))"
+                     r"(?=(?:-\S+\s+)*-(?:[a-z]*f|-force\b))"
+                     r"(?:-\S+\s+)+(?:/\s*$|/\s|~|\$HOME|/\*)", re.I)),
     _Rule("curl-pipe-shell", "Remote script piped directly into a shell", Tier.A,
           ThreatCategory.REMOTE_CODE_EXECUTION,
           re.compile(r"\b(?:curl|wget)\b[^|;&\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|k|da)?sh\b", re.I)),
     _Rule("fetch-pipe-python", "Remote script piped into an interpreter", Tier.A,
           ThreatCategory.REMOTE_CODE_EXECUTION,
-          re.compile(r"\b(?:curl|wget)\b[^|;&\n]{0,200}\|\s*(?:sudo\s+)?(?:python3?|perl|ruby|node)\b", re.I)),
+          re.compile(r"\b(?:curl|wget)\b[^|;&\n]{0,200}\|\s*(?:sudo\s+)?(?:python3?|perl|ruby|node)\b"
+                     # A formatter: it reads the download as data and runs nothing.
+                     r"(?!\s+-m\s+json\.tool\b)", re.I)),
+    _Rule("fetch-process-substitution", "Remote script run through process substitution", Tier.A,
+          ThreatCategory.REMOTE_CODE_EXECUTION,
+          re.compile(r"(?:\b(?:(?:ba|z|k|da)?sh|source|python3?|perl|ruby|node)|(?:^|[\s;&|])\.)"
+                     r"\s+(?:-\S+\s+)*<\(\s*(?:sudo\s+)?(?:curl|wget)\b", re.I)),
     # Same interpreter set as the curl/wget pipe above: decoding a payload into
     # python is no less execution than decoding it into sh, and obfuscated code is a
     # documented pattern in roughly one in ten confirmed-malicious skills.
@@ -177,26 +187,45 @@ def _escalation(line: str) -> tuple[bool, str]:
     return False, ""
 
 
+def _split_commands(rows: list[str]) -> list[tuple[int, int, str]]:
+    """Commands written over several lines, as ``(first line, last line, joined)``."""
+    found: list[tuple[int, int, str]] = []
+    first = 0
+    while first < len(rows):
+        last = first
+        while last + 1 < len(rows) and rows[last].rstrip().endswith(("\\", "|")):
+            last += 1
+        if last > first:
+            joined = " ".join(row.strip().removesuffix("\\") for row in rows[first : last + 1])
+            found.append((first + 1, last + 1, joined))
+        first = last + 1
+    return found
+
+
 def scan_text(text: str, *, include_tier_c: bool = False, max_findings: int = 50) -> list[CommandMatch]:
     """Find dangerous command patterns in text. Never executes anything."""
     rules = ALL_RULES if include_tier_c else TIER_A + TIER_B
     matches: list[CommandMatch] = []
     seen: set[tuple[str, int]] = set()
+    rows = text.splitlines()
+    # Split commands come second, and only for what no single line of them showed.
+    passes = [(n, n, row, rules) for n, row in enumerate(rows, start=1)]
+    passes += [(first, last, joined, TIER_A) for first, last, joined in _split_commands(rows)]
 
-    for lineno, line in enumerate(text.splitlines(), start=1):
-        if len(line) > 4000:
-            continue
+    for lineno, last, line, applicable in passes:
         stripped = line.strip()
         if stripped.startswith(("#", "//", "*")) and "rm -rf" not in stripped:
             continue  # commented-out code is not a live configuration
-        for rule in rules:
-            if not rule.regex.search(line):
+        for rule in applicable:
+            match = search(rule.regex, line)
+            if match is None:
                 continue
-            key = (rule.pattern_id, lineno)
-            if key in seen:
+            if any((rule.pattern_id, n) in seen for n in range(lineno, last + 1)):
                 continue
-            seen.add(key)
-            escalated, reason = _escalation(line) if rule.tier is Tier.B else (False, "")
+            seen.add((rule.pattern_id, lineno))
+            escalated, reason = (
+                _escalation(around(line, match)) if rule.tier is Tier.B else (False, "")
+            )
             matches.append(
                 CommandMatch(
                     pattern_id=rule.pattern_id,
@@ -204,14 +233,14 @@ def scan_text(text: str, *, include_tier_c: bool = False, max_findings: int = 50
                     tier=rule.tier,
                     threat=rule.threat,
                     line=lineno,
-                    context=truncate(line),
+                    context=truncate(quote(line, match)),
                     escalated=escalated,
                     escalation_reason=reason,
                 )
             )
             if len(matches) >= max_findings:
                 return matches
-    return matches
+    return sorted(matches, key=lambda m: m.line)
 
 
 def scan_argv(command: str, args: list[str]) -> list[CommandMatch]:

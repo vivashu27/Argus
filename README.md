@@ -151,6 +151,12 @@ clean file on first run. After that, the most Argus can find is the leftover fil
 wording of `SKILL.md`. Skills inside plugins get the `PLUGIN-*` checks but not yet the
 `SKILL-*` ones; to apply those, point `--path` at the plugin's folder.
 
+**Where plugins and MCP servers are looked for.** Installed plugins come from
+`~/.claude/plugins/installed_plugins.json`. Marketplace plugins you have not installed are
+checked too, and an installed copy replaces the one on offer. MCP servers are read from
+the project's `.mcp.json`, Claude Code settings, Claude Desktop, and `~/.claude.json`,
+both those for every project and those for one.
+
 ### Severity vs exit codes
 
 Two independent gates:

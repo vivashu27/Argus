@@ -39,6 +39,7 @@ argus/
 │   ├── secrets.py    two-stage: structural patterns + entropy-corroborated generics
 │   ├── injection.py  prompt-injection heuristics + host classification
 │   ├── commands.py   tiered dangerous-command detection
+│   ├── lines.py      searching lines of any length, a piece at a time
 │   ├── hidden_code.py  code that is decoded and then run
 │   ├── campaigns.py  published hosts and file hashes
 │   ├── paths.py      sensitive-path knowledge, permission-rule evaluation
