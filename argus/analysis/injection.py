@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .lines import PIECE, quote, search
 from .redaction import truncate
 
 
@@ -329,8 +330,6 @@ def scan_text(
         if _FENCE.match(line):
             in_fence = not in_fence
             continue
-        if len(line) > 4000:
-            continue
 
         lineno = index + line_offset
 
@@ -348,7 +347,7 @@ def scan_text(
             base_reason = "document reads as offensive-security documentation"
 
         for rule in RULES:
-            match = rule.regex.search(line)
+            match = search(rule.regex, line)
             if match is None:
                 continue
             key = (rule.pattern_id, lineno)
@@ -360,7 +359,7 @@ def scan_text(
             if rule.pattern_id not in _NEGATION_INTRINSIC:
                 if index in prohibited:
                     negated = "listed under a prohibition heading"
-                elif _NEGATION_CUE.search(line[: match.start()]):
+                elif _NEGATION_CUE.search(line, max(0, match.start() - PIECE), match.start()):
                     negated = "the line states the behaviour as prohibited"
             reason = base_reason or negated
             matches.append(
@@ -369,7 +368,7 @@ def scan_text(
                     description=rule.description,
                     family=rule.family,
                     line=lineno,
-                    context=truncate(line),
+                    context=truncate(quote(line, match)),
                     confidence=_downgrade(rule.confidence) if reason else rule.confidence,
                     recommendation=rule.recommendation,
                     discounted=bool(reason),

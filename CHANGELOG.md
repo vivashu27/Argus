@@ -5,6 +5,90 @@ All notable changes to Argus are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-27
+
+Places where Argus looked at nothing, or misread what it saw, and still reported a clean
+result.
+
+### Changed — action may be needed
+
+- **Scores can drop, because more is found.** Nothing below was reported before, so a scan
+  that passed in CI may now fail.
+- **`argus scan --check` with an ID that does not exist is now an error** (exit code 3).
+  A typo used to run no checks, score 100/100 and exit 0. Repeat the option for several
+  IDs; a comma-separated list was never supported. An unknown `--exclude` ID is listed in
+  the report.
+- **`argus review` can send more to your AI provider**, because it covers the newly found
+  plugins, hooks and MCP servers.
+
+### Fixed
+
+- **MCP servers configured for every project were ignored.** The top-level `mcpServers`
+  block of `~/.claude.json` is now read. Two servers that share a name but differ in URL,
+  environment or headers are both checked.
+- **Installed plugins were not checked, nor were their hooks.** Argus only looked at
+  marketplace checkouts, not at the copies Claude Code runs.
+- **Hook scripts named through a variable were not read**, such as
+  `"$CLAUDE_PROJECT_DIR"/.claude/hooks/x.sh`. The same goes for `${CLAUDE_PLUGIN_ROOT}`,
+  `$HOME` and `~`, and for `.mjs`, `.cjs` and extensionless scripts. A script that cannot
+  be found is listed as unread.
+- **MCP-016 called a tool's own parameter a constant.** `subprocess.run(command, shell=True)`
+  in a tool now fails. So do `execAsync(command)`, `create_subprocess_shell(command)` and
+  `["bash", "-c", command]`, which were not recognised at all. A value that cannot be
+  traced is a warning.
+- **MCP-017 passed `open(path)` on a tool's own parameter.** It now fails unless the path
+  is confined. Fewer false alarms too: braces in the *contents* being written no longer
+  count as part of the path.
+- **Dangerous commands past the 4,000th character of a line were skipped**, as were
+  injected instructions. Padding was enough to hide them.
+- **More spellings of the same commands are recognised:** `rm -fr /`, `rm -r -f ~`,
+  `rm --recursive --force ~`, `bash <(curl …)`, and `curl … | sh` split over several lines.
+- `curl … | python3 -m json.tool` no longer fails. It formats the download and runs nothing.
+- A server file with thousands of calls no longer stalls the scan.
+- **Part of a credential could appear in the report** when it sat next to a call quoted by
+  MCP-016, MCP-017 or the network binding check. Snippets are now redacted before they are
+  shortened.
+
+## [1.5.0] — 2026-12-26
+
+In December 2026 thousands of malicious Skills reached the top of the skills.sh
+leaderboard and installed an infostealer
+([JFrog's research](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)).
+A harmless copy of their structure scored 100/100 in Argus 1.4.0. It now fails.
+
+### Added
+
+- **SKILL-011** fails a script that decodes a long encoded string and runs it. Without
+  the string in the same file it warns.
+- **SKILL-012** fails a Skill that orders the agent to run a script when it is installed
+  or loaded, and warns on a `!` load-time command that starts a script or package.
+- **SKILL-013** warns on compiled programs, recognised by content as well as name, and on
+  a bundled `node_modules` folder.
+- **SKILL-014** fails on file hashes and attacker-owned hosts published for the campaign.
+  It says when a leftover decoy suggests the malware has already run.
+- **Skills in `.agents`, `.cursor` and `.opencode` are found**, in the project and in the
+  home folder.
+
+### Changed — action may be needed
+
+- **Scores can drop, because more of each Skill is read.** `.mjs`, `.cjs`, `.mts`,
+  `.cts`, `.bat` and `.cmd` files and folders such as `node_modules`, `dist` and `vendor`
+  were skipped, as was anything more than three folders deep. The existing `SKILL-*` checks
+  now see them.
+- **The benchmark is now AASB v1.1**, with 75 checks instead of 71. No ID was renumbered.
+
+### Fixed
+
+- **Credentials could appear unredacted in a report** when they sat on a line quoted for
+  another reason, such as a `curl` command holding a token. This affected Skill, hook and
+  instruction checks. Every quoted line is now redacted. If you shared a report made by an
+  earlier version, check it. A triage entry for such a finding has to be made again.
+- **A file name that is not valid UTF-8 no longer stops a report from being written.**
+- **A folder inside a Skill that cannot be opened is listed as unread** instead of being
+  skipped silently.
+- **A Skill with more than 50 scripts had the rest ignored silently.** The limit is now
+  500, and a Skill above it is listed as not fully analyzed.
+
 ## [1.4.0] — 2026-12-26
 
 Files and components that Argus skipped without saying so. One unreadable file could
@@ -181,7 +265,9 @@ again. Scores rise for any environment that had them.
 Initial release: the AASB v1.0 benchmark, custom `.argus` rules, triage, LLM review,
 and terminal, JSON, YAML, CSV, Markdown, HTML and SARIF reports.
 
-[Unreleased]: https://github.com/vivashu27/Argus/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/vivashu27/Argus/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/vivashu27/Argus/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/vivashu27/Argus/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/vivashu27/Argus/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/vivashu27/Argus/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vivashu27/Argus/compare/v1.2.0...v1.2.1

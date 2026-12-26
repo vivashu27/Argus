@@ -1,7 +1,7 @@
 """MCP server discovery.
 
 MCP servers are declared in several places at once — Claude Desktop's config, the
-project ``.mcp.json``, and per-project blocks inside ``~/.claude.json``. Each server
+project ``.mcp.json``, and ``~/.claude.json``, for every project or for one. Each server
 becomes its own asset so findings can name the specific server at fault.
 
 MCP servers are never launched.
@@ -87,10 +87,12 @@ def discover(context: DiscoveryContext) -> list[Asset]:
     # 2. Project-scoped .mcp.json
     add_from(plat.project_mcp_file(context.project_root), "project")
 
-    # 3. Per-project blocks in ~/.claude.json (user scope)
+    # 3. ~/.claude.json (user scope): servers for every project, then per-project blocks
     global_state = plat.claude_json(context.home)
     document = context.load_json(global_state) if context.user_scope else None
-    projects = document.data.get("projects") if document and isinstance(document.data, dict) else None
+    state = document.data if document and isinstance(document.data, dict) else {}
+    assets.extend(_from_mapping(state.get("mcpServers"), global_state, "claude-code", context))
+    projects = state.get("projects")
     if isinstance(projects, dict):
         for project_path, block in projects.items():
             if isinstance(block, dict):
@@ -119,16 +121,15 @@ def discover(context: DiscoveryContext) -> list[Asset]:
 
 
 def _dedupe(assets: list[Asset]) -> list[Asset]:
-    """The same server declared in two scopes is one asset, keeping the first scope."""
-    seen: dict[tuple[str, str, str], Asset] = {}
+    """The same server declared in two scopes is one asset, keeping the first scope.
+
+    A server that differs in anything a check reads is another server, whatever its name.
+    """
+    seen: dict[str, Asset] = {}
     for asset in assets:
-        key = (
-            asset.data.get("name", ""),
-            asset.data.get("command", ""),
-            " ".join(asset.data.get("args", [])),
-        )
-        if key not in seen:
-            seen[key] = asset
+        parts = [asset.data[k] for k in ("name", "command", "args", "url", "env")]
+        key = json.dumps([*parts, asset.data["raw"].get("headers")], sort_keys=True, default=str)
+        seen.setdefault(key, asset)
     return list(seen.values())
 
 

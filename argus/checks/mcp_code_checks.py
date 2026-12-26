@@ -437,9 +437,10 @@ class ServerCommandInjection(Check):
         rationale=(
             "Every tool parameter is attacker-reachable: the model chooses the value, and "
             "the model can be steered by injected text in any document it reads. A shell "
-            "sink with an interpolated argument is therefore remote code execution reachable "
-            "from content, not just from a malicious user. Constant arguments and the "
-            "argument-vector form of subprocess are not reported."
+            "sink given a parameter, or a string built from one, is therefore remote code "
+            "execution reachable from content, not just from a malicious user. A variable is "
+            "traced one step back; one that cannot be traced is a warning. Fixed arguments are "
+            "informational, and the argument-vector form of subprocess is not reported."
         ),
         security_impact=(
             "Code execution as the user running the agent, from any content the model can be "
@@ -475,28 +476,39 @@ class ServerCommandInjection(Check):
                 )
                 continue
 
-            interpolated: list[code_sinks.SinkMatch] = []
-            constant: list[code_sinks.SinkMatch] = []
-            evidence: list[Evidence] = []
+            interpolated: list[Evidence] = []
+            untraced: list[Evidence] = []
+            constant: list[Evidence] = []
             for path, text in _code_files(asset):
                 for match in code_sinks.shell_sinks(text):
-                    (interpolated if match.interpolated else constant).append(match)
-                    if match.interpolated and len(evidence) < 12:
-                        evidence.append(
-                            self.evidence(
-                                path=path,
-                                line=match.line,
-                                snippet=match.excerpt,
-                                reason=f"{match.description}, with an interpolated argument",
-                            )
-                        )
+                    if match.interpolated:
+                        group, note = interpolated, ", with an argument built from input"
+                    elif match.constant:
+                        group, note = constant, ""
+                    else:
+                        group, note = untraced, ", with an argument Argus could not trace"
+                    group.append(
+                        self.evidence(path=path, line=match.line, snippet=match.excerpt,
+                                      reason=match.description + note)
+                    )
 
             if interpolated:
                 findings.append(
                     self.fail(
                         asset.asset_id,
-                        f"{len(interpolated)} shell or evaluator call(s) built from interpolated input.",
-                        evidence,
+                        f"{len(interpolated)} shell or evaluator call(s) built from input.",
+                        interpolated[:12],
+                    )
+                )
+            elif untraced:
+                findings.append(
+                    self.warn(
+                        asset.asset_id,
+                        f"{len(untraced)} shell or evaluator call(s) run a value Argus could not "
+                        "trace. Check that no tool parameter reaches them.",
+                        untraced[:12],
+                        confidence=Confidence.MEDIUM,
+                        severity=Severity.MEDIUM,
                     )
                 )
             elif constant:
@@ -509,15 +521,7 @@ class ServerCommandInjection(Check):
                         asset.asset_id,
                         f"{len(constant)} shell call(s) with constant arguments. No input reaches "
                         "them in the code Argus read, but the sink is present.",
-                        [
-                            self.evidence(
-                                path=asset.data["code"].get("root"),
-                                line=m.line,
-                                snippet=m.excerpt,
-                                reason=m.description,
-                            )
-                            for m in constant[:6]
-                        ],
+                        constant[:6],
                         confidence=Confidence.LOW,
                         severity=Severity.INFO,
                     )
@@ -582,26 +586,37 @@ class ServerPathTraversal(Check):
                 continue
 
             evidence: list[Evidence] = []
-            count = 0
+            untraced: list[Evidence] = []
             for path, text in _code_files(asset):
                 for match in code_sinks.path_sinks(text):
-                    count += 1
-                    if len(evidence) < 10:
-                        evidence.append(
-                            self.evidence(
-                                path=path,
-                                line=match.line,
-                                snippet=match.excerpt,
-                                reason=f"{match.description}; no containment check in this file",
-                            )
+                    (evidence if match.interpolated else untraced).append(
+                        self.evidence(
+                            path=path,
+                            line=match.line,
+                            snippet=match.excerpt,
+                            reason=f"{match.description}; no containment check nearby",
                         )
-            if count:
+                    )
+            if evidence:
                 findings.append(
                     self.fail(
                         asset.asset_id,
-                        f"{count} filesystem call(s) build a path from input with no containment check.",
-                        evidence,
+                        f"{len(evidence)} filesystem call(s) build a path from input with no "
+                        "containment check.",
+                        evidence[:10],
                         confidence=Confidence.MEDIUM,
+                    )
+                )
+            elif untraced:
+                # Most servers open some file by a variable name, so this is disclosed
+                # rather than scored.
+                findings.append(
+                    self.warn(
+                        asset.asset_id,
+                        f"{len(untraced)} filesystem call(s) use a path Argus could not trace.",
+                        untraced[:6],
+                        confidence=Confidence.LOW,
+                        severity=Severity.INFO,
                     )
                 )
             else:

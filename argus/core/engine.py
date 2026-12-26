@@ -19,6 +19,7 @@ from .. import __benchmark__, __version__
 from ..checks import base as check_base  # noqa: F401  (ensures package import)
 from ..discovery import discover_all
 from ..discovery.platform import hostname, platform_string
+from .exceptions import ArgusConfigError
 from .models import (
     Asset,
     Category,
@@ -29,7 +30,7 @@ from .models import (
     Status,
     Target,
 )
-from .registry import CheckClass, all_checks, selection
+from .registry import CheckClass, all_checks, selection, unknown_ids
 from .scoring import Summary, score_findings
 
 
@@ -126,7 +127,7 @@ def run_scan(options: ScanOptions) -> ScanReport:
             f"no agent assets were found under {options.project_root} with user scope "
             "disabled. Check --path: a Skill is found at <path>/SKILL.md, "
             "<path>/<name>/SKILL.md, <path>/skills/<name>/SKILL.md or "
-            "<path>/.claude/skills/<name>/SKILL.md."
+            "<path>/.claude/skills/<name>/SKILL.md (or .agents, .cursor, .opencode)."
         )
 
     # 4-5. Static analysis and security checks. Discovery still runs in full under
@@ -149,6 +150,9 @@ def run_scan(options: ScanOptions) -> ScanReport:
         [] if options.rules_only else [cls() for cls in all_checks() if wanted(cls.meta)]
     )
 
+    known_metas = [cls.meta for cls in all_checks()]
+    rule_errors: list[str] = []
+
     # Custom .argus rules run after the built-in checks. They are deterministic,
     # so their findings are real: they are selected, scored and gated like any
     # other check.
@@ -169,7 +173,18 @@ def run_scan(options: ScanOptions) -> ScanReport:
                     f"not exist on target '{rule.target.value}' — it can never match"
                 )
 
-        checks.extend(c for c in map(RuleCheck, rules) if wanted(c.meta))
+        custom = [RuleCheck(rule) for rule in rules]
+        known_metas.extend(c.meta for c in custom)
+        checks.extend(c for c in custom if wanted(c.meta))
+
+    # A mistyped ID would otherwise select nothing and score 100/100.
+    if unknown_checks := unknown_ids(options.include_ids or (), known_metas):
+        raise ArgusConfigError(
+            f"unknown check: {', '.join(unknown_checks)}. Try 'argus list-checks'."
+            + "".join(f" Rule not loaded: {message}." for message in rule_errors)
+        )
+    for check_id in unknown_ids(options.exclude_ids or (), known_metas):
+        discovery_context.record_error(f"excluded check '{check_id}' does not exist")
 
     context = check_base.CheckContext(
         assets=assets,

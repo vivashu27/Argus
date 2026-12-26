@@ -17,7 +17,7 @@ def main() -> None:
     checks = all_checks()
     sections = aasb_v1.sections()
 
-    print("# AASB v1.0 — Check Reference\n")
+    print(f"# AASB v{aasb_v1.VERSION} — Check Reference\n")
     print("> **Generated file.** Produced from the check registry by")
     print("> `python scripts/gen_checks_doc.py > docs/checks.md`. Do not edit by hand.\n")
     print(f"{len(checks)} checks across {len(sections)} sections.\n")

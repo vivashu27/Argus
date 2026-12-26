@@ -75,8 +75,18 @@ def claude_desktop_config(base: Path | None = None) -> Path:
     return claude_desktop_dir(base) / "claude_desktop_config.json"
 
 
-def skills_dirs(project_root: Path, base: Path | None = None) -> list[Path]:
-    return [claude_user_dir(base) / "skills", project_root / ".claude" / "skills"]
+#: Agents other than Claude Code that load the same ``SKILL.md`` format. A Skill
+#: installer writes to several of these at once.
+OTHER_AGENT_DIRS = (".agents", ".cursor", ".opencode")
+
+
+def skills_dirs(project_root: Path, base: Path | None = None) -> tuple[list[Path], list[Path]]:
+    """Every agent's Skill folders, as ``(user, project)``."""
+    home = base or Path.home()
+    user = [claude_user_dir(base), *(home / d for d in OTHER_AGENT_DIRS)]
+    user.append(home / ".config" / "opencode")
+    project = [project_root / d for d in (".claude", *OTHER_AGENT_DIRS)]
+    return [d / "skills" for d in user], [d / "skills" for d in project]
 
 
 def plugins_dir(base: Path | None = None) -> Path:

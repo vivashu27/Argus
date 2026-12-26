@@ -1,7 +1,7 @@
 """IDE integration discovery.
 
 Inventory only. IDE extensions are enumerated so reports can describe the full
-agent surface and so plugin trust evaluation has context; AASB v1.0 defines no
+agent surface and so plugin trust evaluation has context; AASB defines no
 dedicated ``IDE-*`` checks (spec 5.9).
 """
 

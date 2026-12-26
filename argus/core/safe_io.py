@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +59,12 @@ def is_readable(path: Path) -> bool:
 
 
 def read_text(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
-    """Read a file as text, size-capped, never raising on bad encoding.
+    """Read a file as text, size-capped, never raising on bad encoding."""
+    return read_bytes(path, max_bytes).decode("utf-8", errors="replace")
+
+
+def read_bytes(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> bytes:
+    """Read a file, size-capped.
 
     Special files (FIFOs, devices) are rejected outright: ``stat`` on ``/dev/zero``
     reports size 0, so a size check alone would not protect us.
@@ -72,7 +78,27 @@ def read_text(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
         raw = handle.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise FileTooLargeError(f"{path} exceeded the {max_bytes} cap while reading")
-    return raw.decode("utf-8", errors="replace")
+    return raw
+
+
+#: ELF, the Mach-O variants, and the value Java classes share with universal Mach-O.
+_PROGRAM_MAGIC = (
+    b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe",
+)
+_PROGRAM_SUFFIXES = (
+    ".exe", ".dll", ".scr", ".msi", ".sys", ".node", ".pyd", ".so", ".dylib",
+)
+
+
+def is_program(path: Path) -> bool:
+    """Whether a file is compiled code, by its name or, if renamed, its first bytes."""
+    if path.suffix.lower() in _PROGRAM_SUFFIXES:
+        return True
+    with path.open("rb") as handle:
+        head = handle.read(64)
+    # Text can begin with "MZ"; the header of a Windows program always holds null bytes.
+    return head.startswith(_PROGRAM_MAGIC) or (head.startswith(b"MZ") and b"\0" in head)
 
 
 #: Real configuration nests a few levels. Anything past this exists to exhaust the
@@ -123,8 +149,13 @@ def iter_files(
     max_depth: int = 6,
     suffixes: tuple[str, ...] | None = None,
     max_files: int = 5000,
+    skip_dirs: frozenset[str] = SKIP_DIRS,
+    on_error: Callable[[Path, str], None] | None = None,
 ) -> list[Path]:
-    """Depth-limited, symlink-safe walk. Never descends outside ``root``."""
+    """Depth-limited, symlink-safe walk. Never descends outside ``root``.
+
+    ``on_error`` is told of each folder that could not be listed.
+    """
     if not root.is_dir():
         return []
     found: list[Path] = []
@@ -136,7 +167,9 @@ def iter_files(
             continue
         try:
             entries = list(current.iterdir())
-        except (OSError, PermissionError):
+        except OSError as exc:
+            if on_error is not None:
+                on_error(current, exc.strerror or str(exc))
             continue
         for entry in entries:
             if entry.is_symlink():
@@ -144,7 +177,7 @@ def iter_files(
                 # out of the scan root and into a loop.
                 continue
             try:
-                if entry.is_dir() and entry.name not in SKIP_DIRS:
+                if entry.is_dir() and entry.name not in skip_dirs:
                     stack.append((entry, depth + 1))
                 elif entry.is_file() and (
                     suffixes is None or entry.suffix.lower() in suffixes

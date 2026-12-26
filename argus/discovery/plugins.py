@@ -1,13 +1,16 @@
 """Plugin discovery.
 
-Plugins are installed under ``~/.claude/plugins`` — typically from a marketplace
-checkout. Each plugin becomes one asset carrying its manifest, its bundled command
-and agent files, and the text of any hook scripts it ships. Nothing is executed.
+Installed plugins live in ``~/.claude/plugins/cache`` and are listed in
+``installed_plugins.json``; marketplace checkouts sit beside them. Each plugin becomes one
+asset carrying its manifest, its bundled command and agent files, and the text of any hook
+scripts it ships. Nothing is executed.
 """
 
 from __future__ import annotations
 
 import json
+import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -62,13 +65,91 @@ def _marketplace_trust(marketplace: str, known: dict[str, Any]) -> tuple[str, st
     return "unverified", "Not present in known_marketplaces.json"
 
 
-def discover(context: DiscoveryContext) -> list[Asset]:
-    assets: list[Asset] = []
+@dataclass(frozen=True)
+class PluginDir:
+    marketplace: str
+    name: str
+    path: Path
+    manifest: dict[str, Any]
+    manifest_path: Path | None
+
+
+def plugin_dirs(context: DiscoveryContext) -> list[PluginDir]:
+    """Every plugin on this machine: the installed ones, then those only on offer.
+
+    Claude Code runs the copy under ``plugins/cache``. The marketplace checkout can hold
+    another version of the same plugin, so it is left out when an installed copy exists.
+    """
     if not context.user_scope:
-        return assets
+        return []
+    root = plat.plugins_dir(context.home)
+
+    def describe(marketplace: str, name: str, path: Path) -> PluginDir:
+        manifest, manifest_path = _read_manifest(path, context)
+        return PluginDir(
+            marketplace, str(manifest.get("name") or name), path, manifest, manifest_path
+        )
+
+    installed = _installed(root, context)
+    found = [describe(*entry) for entry in installed]
+    taken = {(p.marketplace, p.name) for p in found} | {entry[:2] for entry in installed}
+
+    for marketplace_dir in _subdirectories(root / "marketplaces", context):
+        plugin_parent = marketplace_dir / "plugins"
+        candidates = (
+            _subdirectories(plugin_parent, context) if plugin_parent.is_dir() else [marketplace_dir]
+        )
+        for path in candidates:
+            offered = describe(marketplace_dir.name, path.name, path)
+            if (offered.marketplace, offered.name) not in taken:
+                found.append(offered)
+    return found
+
+
+def _installed(root: Path, context: DiscoveryContext) -> list[tuple[str, str, Path]]:
+    """``(marketplace, name, folder)`` of each installed plugin, once per folder."""
+    document = context.load_json(root / "installed_plugins.json")
+    registry = document.data.get("plugins") if document and isinstance(document.data, dict) else None
+    if not isinstance(registry, dict):
+        # No usable list, so every cached copy might be in use.
+        return [
+            (marketplace.name, plugin.name, version)
+            for marketplace in _subdirectories(root / "cache", context)
+            for plugin in _subdirectories(marketplace, context)
+            for version in _subdirectories(plugin, context)
+        ]
+
+    folders: dict[Path, tuple[str, str, Path]] = {}
+    for key, entries in registry.items():
+        name, _, marketplace = str(key).rpartition("@")
+        for entry in entries if isinstance(entries, list) else [entries]:
+            location = entry.get("installPath") if isinstance(entry, dict) else None
+            if not isinstance(location, str) or not location:
+                continue
+            path = Path(location)
+            if os.path.isdir(location):  # unlike Path.is_dir, never raises
+                folders.setdefault(path, (marketplace, name or str(key), path))
+            else:
+                context.record_unreadable(path, "installed plugin not found")
+    return list(folders.values())
+
+
+def _subdirectories(folder: Path, context: DiscoveryContext) -> list[Path]:
+    if not os.path.isdir(folder):
+        return []
+    try:
+        return [p for p in sorted(folder.iterdir()) if p.is_dir() and not p.is_symlink()]
+    except OSError as exc:
+        context.record_unreadable(folder, str(exc))
+        return []
+
+
+def discover(context: DiscoveryContext) -> list[Asset]:
+    if not context.user_scope:
+        return []
     root = plat.plugins_dir(context.home)
     if not root.is_dir():
-        return assets
+        return []
     context.record_root(root)
 
     known: dict[str, Any] = {}
@@ -77,60 +158,33 @@ def discover(context: DiscoveryContext) -> list[Asset]:
         registry = document.data.get("marketplaces")
         known = registry if isinstance(registry, dict) else document.data
 
-    marketplaces_dir = root / "marketplaces"
-    if not marketplaces_dir.is_dir():
-        return assets
-
-    try:
-        marketplace_dirs = sorted(marketplaces_dir.iterdir())
-    except OSError as exc:
-        context.record_unreadable(marketplaces_dir, str(exc))
-        return assets
-
-    for marketplace_dir in marketplace_dirs:
-        if not marketplace_dir.is_dir() or marketplace_dir.is_symlink():
-            continue
-        marketplace = marketplace_dir.name
-        trust, trust_reason = _marketplace_trust(marketplace, known)
-
-        plugin_parent = marketplace_dir / "plugins"
-        candidates = (
-            sorted(plugin_parent.iterdir()) if plugin_parent.is_dir() else [marketplace_dir]
+    assets: list[Asset] = []
+    for plugin in plugin_dirs(context):
+        trust, trust_reason = _marketplace_trust(plugin.marketplace, known)
+        document = context.load_json(plugin.path / ".mcp.json")
+        mcp_config: dict[str, Any] = (
+            document.data if document and isinstance(document.data, dict) else {}
         )
-
-        for plugin_dir in candidates:
-            if not plugin_dir.is_dir() or plugin_dir.is_symlink():
-                continue
-            manifest, manifest_path = _read_manifest(plugin_dir, context)
-            name = str(manifest.get("name") or plugin_dir.name)
-            files = _bundled_files(plugin_dir, context)
-
-            document = context.load_json(plugin_dir / ".mcp.json")
-            mcp_config: dict[str, Any] = (
-                document.data if document and isinstance(document.data, dict) else {}
+        assets.append(
+            Asset(
+                asset_id=f"plugin:{plugin.marketplace}/{plugin.name}",
+                target=Target.PLUGINS,
+                path=plugin.manifest_path or plugin.path,
+                data={
+                    "name": plugin.name,
+                    "marketplace": plugin.marketplace,
+                    "trust": trust,
+                    "trust_reason": trust_reason,
+                    "directory": str(plugin.path),
+                    "manifest": plugin.manifest,
+                    "files": _bundled_files(plugin.path, context),
+                    "mcp": mcp_config,
+                    "has_hooks": (plugin.path / "hooks").is_dir(),
+                },
+                text=json.dumps(plugin.manifest, indent=2, default=str) if plugin.manifest else "",
+                source=str(plugin.manifest_path or plugin.path),
             )
-
-            assets.append(
-                Asset(
-                    asset_id=f"plugin:{marketplace}/{name}",
-                    target=Target.PLUGINS,
-                    path=manifest_path or plugin_dir,
-                    data={
-                        "name": name,
-                        "marketplace": marketplace,
-                        "trust": trust,
-                        "trust_reason": trust_reason,
-                        "directory": str(plugin_dir),
-                        "manifest": manifest,
-                        "files": files,
-                        "mcp": mcp_config,
-                        "has_hooks": (plugin_dir / "hooks").is_dir(),
-                    },
-                    text=json.dumps(manifest, indent=2, default=str) if manifest else "",
-                    source=str(manifest_path or plugin_dir),
-                )
-            )
-
+        )
     return assets
 
 

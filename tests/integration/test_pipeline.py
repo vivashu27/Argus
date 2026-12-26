@@ -269,7 +269,7 @@ class TestPipeline:
         home, project = hostile_env
         metadata = run_scan(ScanOptions(project_root=project, home=home)).result.metadata
         assert metadata.timestamp and metadata.hostname and metadata.platform
-        assert metadata.benchmark == "AASB v1.0"
+        assert metadata.benchmark == "AASB v1.1"
 
 
 class TestReporters:

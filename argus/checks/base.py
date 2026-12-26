@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from ..analysis.secrets import redact_secrets
 from ..core.models import (
     Asset,
     CheckMeta,
@@ -153,7 +154,9 @@ class Check(ABC):
         reason: str = "",
         asset: Asset | None = None,
     ) -> Evidence:
-        """Build an evidence item. ``snippet`` must already be redacted.
+        """Build an evidence item, redacting any credential in ``snippet``.
+
+        A caller that shortens the snippet must redact it first, as ``truncate`` does.
 
         With ``asset``, ``line`` is a line of ``asset.text`` and is resolved to the real
         file and line behind it, replacing ``path``.
@@ -172,7 +175,7 @@ class Check(ABC):
             path=str(path) if path is not None else None,
             line=line if line else None,
             key=key,
-            snippet=snippet,
+            snippet=redact_secrets(snippet) if snippet else snippet,
             reason=reason,
         )
 

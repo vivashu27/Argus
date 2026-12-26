@@ -1,10 +1,10 @@
-# Argus Agent Security Benchmark (AASB) v1.0
+# Argus Agent Security Benchmark (AASB) v1.1
 
 > AASB is an **original Argus benchmark** inspired by CIS-style configuration baselines.
 > It is **not** a CIS Benchmark, and Argus is not affiliated with or certified by CIS,
 > Anthropic, OpenAI, or any other organization.
 
-A CIS-inspired security configuration baseline for AI-agent environments: 71 checks in
+A CIS-inspired security configuration baseline for AI-agent environments: 75 checks in
 8 sections, each with real detection logic and tests.
 
 ## Numbering
@@ -20,7 +20,7 @@ AASB number = <category section>.<numeric part of the check ID>
 |:-:|---|---|---|---:|
 | 1 | Claude Configuration | `claude` | `CLAUDE-` | 10 |
 | 2 | MCP Security | `mcp` | `MCP-` | 20 |
-| 3 | Skills | `skills` | `SKILL-` | 10 |
+| 3 | Skills | `skills` | `SKILL-` | 14 |
 | 4 | Plugins | `plugins` | `PLUGIN-` | 8 |
 | 5 | Hooks | `hooks` | `HOOK-` | 6 |
 | 6 | Instruction Files | `instructions` | `INSTR-` | 5 |
@@ -34,6 +34,10 @@ So `CLAUDE-001` is AASB **1.1**, `MCP-012` is AASB **2.12**, `FS-007` is AASB **
 argus info MCP-003
 argus info 2.3
 ```
+
+The benchmark version changes whenever a check is added, so two reports naming the same
+version ran the same checks. Existing IDs are never renumbered. **v1.1** added
+`SKILL-011` to `SKILL-014`.
 
 ## Levels
 
@@ -156,6 +160,8 @@ reviewer time. Notable separations:
 | `MCP-013` / `MCP-014` / `MCP-015` | Visible instructions in a description vs. invisible characters vs. reaching another server's tools |
 | `SKILL-001` / `SKILL-008` / `SKILL-010` | Shell grant vs. specific dangerous strings vs. overall grant breadth |
 | `SKILL-002` / `SKILL-009` | Reference anywhere in the Skill vs. access inside an executable script |
+| `SKILL-008` / `SKILL-011` | Dangerous shell commands vs. JavaScript or Python that decodes and runs data |
+| `SKILL-011` / `SKILL-014` | The technique, whatever it is called vs. an exact published file or host. A file known by hash is reported by `SKILL-014` only |
 | `FS-005` / `FS-007` | Read exposure vs. write exposure |
 | `PLUGIN-003` / `PLUGIN-008` | What the code does vs. what the manifest requests |
 

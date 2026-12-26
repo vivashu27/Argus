@@ -7,12 +7,16 @@ asset. Hook scripts are read as text; Argus never runs a hook.
 
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 from typing import Any
 
 from ..core.models import Asset, Segment, Target
 from . import platform as plat
 from .base import DiscoveryContext
+from .plugins import plugin_dirs
+from .skills import SCRIPT_SUFFIXES
 
 HOOK_EVENTS = (
     "PreToolUse",
@@ -27,27 +31,53 @@ HOOK_EVENTS = (
 )
 
 
+_VARIABLE = re.compile(r"\$\{(\w+)(?::-[^}]*)?\}|\$(\w+)")
+
+
 def _script_text(
-    command: str, base_dirs: list[Path], context: DiscoveryContext
+    command: str, base_dirs: list[Path], variables: dict[str, Path], context: DiscoveryContext
 ) -> tuple[str, str | None]:
     """Best-effort resolution of a hook command to a script on disk.
 
-    Only the first whitespace-delimited token that looks like a path is considered,
-    and the file is read as text — never executed.
+    Only the first token that names a script is considered, and the file is read as
+    text — never executed. One that cannot be found is recorded, not passed over.
     """
-    if not command:
-        return "", None
+    def value(match: re.Match[str]) -> str:
+        return str(variables.get(match[1] or match[2], match[0]))
+
+    missing = ""
     for token in command.split():
-        cleaned = token.strip("\"'")
-        if not any(cleaned.endswith(s) for s in (".py", ".sh", ".js", ".ts", ".rb", ".ps1")):
+        # Quotes may close mid-token: "$CLAUDE_PROJECT_DIR"/.claude/hooks/x.sh
+        written = token.replace('"', "").replace("'", "").strip("();&|")
+        location = _VARIABLE.sub(value, written)
+        if location.startswith("~/"):
+            location = str(variables["HOME"]) + location[1:]
+        suffix = Path(location).suffix.lower()
+        if suffix not in SCRIPT_SUFFIXES and (suffix or location == written):
             continue
-        candidates = [Path(cleaned)] if Path(cleaned).is_absolute() else []
-        candidates += [base / cleaned for base in base_dirs]
-        for candidate in candidates:
+        candidates = [Path(location)] if Path(location).is_absolute() else []
+        candidates += [base / location for base in base_dirs]
+        files = [c for c in candidates if os.path.isfile(c) and not os.path.islink(c)]
+        for candidate in files:
+            if not suffix and not _has_shebang(candidate):
+                continue
             text = context.load_text(candidate, follow_symlink=False)
             if text is not None:
                 return text, str(candidate)
+        if suffix and not files and "/" in location and "=" not in location:
+            missing = missing or location
+    if missing:
+        context.record_unreadable(Path(missing), "hook script not found, or is a symlink")
     return "", None
+
+
+def _has_shebang(path: Path) -> bool:
+    """Tells a script without a suffix from a program such as ``$HOME/.bun/bin/bun``."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return True  # let load_text record why
 
 
 def _extract(
@@ -56,10 +86,14 @@ def _extract(
     scope: str,
     base_dirs: list[Path],
     context: DiscoveryContext,
+    plugin_root: Path | None = None,
 ) -> list[Asset]:
     """Parse a ``hooks`` mapping into individual hook assets."""
     if not isinstance(hooks_block, dict):
         return []
+    variables = {"CLAUDE_PROJECT_DIR": context.project_root, "HOME": context.home}
+    if plugin_root is not None:
+        variables["CLAUDE_PLUGIN_ROOT"] = plugin_root
     assets: list[Asset] = []
     index = 0
 
@@ -81,7 +115,7 @@ def _extract(
                 if not command:
                     continue
                 index += 1
-                script_text, script_path = _script_text(command, base_dirs, context)
+                script_text, script_path = _script_text(command, base_dirs, variables, context)
                 text = command + ("\n" + script_text if script_text else "")
                 # Counted with splitlines, as the analyzers count.
                 command_lines = len((command + "\n").splitlines())
@@ -128,18 +162,18 @@ def discover(context: DiscoveryContext) -> list[Asset]:
             scope = "user" if str(path).startswith(str(plat.claude_user_dir(home))) else "project"
             assets.extend(_extract(document.data.get("hooks"), path, scope, base_dirs, context))
 
-    # Plugin-shipped hooks live under the user's plugin directory.
-    plugins_root = plat.plugins_dir(home) / "marketplaces"
-    if context.user_scope and plugins_root.is_dir():
-        for hooks_file in plugins_root.glob("*/plugins/*/hooks/hooks.json"):
-            document = context.load_json(hooks_file, follow_symlink=False)
-            if document is None or not isinstance(document.data, dict):
-                continue
-            data = document.data
-            plugin_name = hooks_file.parent.parent.name
-            block = data.get("hooks") if isinstance(data.get("hooks"), dict) else data
-            assets.extend(
-                _extract(block, hooks_file, f"plugin:{plugin_name}", [hooks_file.parent], context)
+    for plugin in plugin_dirs(context):
+        hooks_file = plugin.path / "hooks" / "hooks.json"
+        document = context.load_json(hooks_file, follow_symlink=False)
+        if document is None or not isinstance(document.data, dict):
+            continue
+        data = document.data
+        block = data.get("hooks") if isinstance(data.get("hooks"), dict) else data
+        assets.extend(
+            _extract(
+                block, hooks_file, f"plugin:{plugin.name}",
+                [hooks_file.parent, plugin.path], context, plugin_root=plugin.path,
             )
+        )
 
     return assets
