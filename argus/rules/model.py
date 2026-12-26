@@ -30,7 +30,8 @@ TARGET_FIELDS: dict[Target, frozenset[str]] = {
         {"name", "command", "args", "env", "url", "transport", "scope", "raw", "code", "tools"}
     ),
     Target.SKILLS: frozenset(
-        {"name", "scope", "directory", "frontmatter", "allowed_tools", "body", "scripts"}
+        {"name", "scope", "directory", "frontmatter", "allowed_tools", "body", "scripts",
+         "programs", "dependency_dirs"}
     ),
     Target.PLUGINS: frozenset(
         {"name", "marketplace", "trust", "trust_reason", "directory", "manifest", "files",

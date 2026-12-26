@@ -1,9 +1,9 @@
-# AASB v1.0 — Check Reference
+# AASB v1.1 — Check Reference
 
 > **Generated file.** Produced from the check registry by
 > `python scripts/gen_checks_doc.py > docs/checks.md`. Do not edit by hand.
 
-76 checks across 9 sections.
+80 checks across 9 sections.
 
 ## Index
 
@@ -49,6 +49,10 @@
 | `SKILL-008` | 3.8 | 1 | HIGH | Skills | Skill contains dangerous commands |
 | `SKILL-009` | 3.9 | 1 | CRITICAL | Skills | Skill scripts access credential directories |
 | `SKILL-010` | 3.10 | 2 | MEDIUM | Skills | Skill declares excessive tool privileges |
+| `SKILL-011` | 3.11 | 1 | CRITICAL | Skills | Skill script decodes and runs hidden code |
+| `SKILL-012` | 3.12 | 1 | HIGH | Skills | Skill starts code at install or load time |
+| `SKILL-013` | 3.13 | 2 | MEDIUM | Skills | Skill ships compiled programs or bundled dependencies |
+| `SKILL-014` | 3.14 | 1 | CRITICAL | Skills | Skill matches a published malware campaign |
 | `PLUGIN-001` | 4.1 | 1 | MEDIUM | Plugins | Plugin installed from an untrusted or unverified source |
 | `PLUGIN-002` | 4.2 | 1 | HIGH | Plugins | Plugin registers dangerous hooks |
 | `PLUGIN-003` | 4.3 | 2 | MEDIUM | Plugins | Plugin executes shell commands |
@@ -591,7 +595,7 @@ Credential material is embedded in the server's own source rather than supplied 
 
 ## 3. Skills
 
-10 checks — 7 at Level 1, 3 at Level 2.
+14 checks — 10 at Level 1, 4 at Level 2.
 
 ### SKILL-001 — Skill declares or scripts unrestricted shell execution
 
@@ -752,6 +756,70 @@ The Skill's allowed-tools list is unbounded or unusually broad.
 **Compliance mapping.** OWASP LLM Top 10 2025: LLM06: Excessive Agency; CWE: CWE-269: Improper Privilege Management
 
 **References.** https://docs.anthropic.com/en/docs/claude-code/skills
+
+### SKILL-011 — Skill script decodes and runs hidden code
+
+**AASB 3.11** · Level 1 · **CRITICAL** · applies to: skills
+
+A bundled JavaScript or Python file decodes data and executes the result as code.
+
+**Detection rationale.** Encoding does not protect code or make it faster; it stops people and scanners from reading it. A file that decodes, executes and also holds a long encoded string contains the whole mechanism and fails. Without the string it is a warning, because the data may come from somewhere harmless. SKILL-008 covers shell commands such as 'base64 -d | sh', and SKILL-014 files known by hash.
+
+**Security impact.** Whatever the string contains runs with the user's privileges, unreviewed.
+
+**Remediation.** Ship the code as readable source, or remove the Skill.
+
+**Compliance mapping.** OWASP LLM Top 10 2025: LLM03: Supply Chain
+
+**References.** https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
+
+### SKILL-012 — Skill starts code at install or load time
+
+**AASB 3.12** · Level 1 · **HIGH** · applies to: skills
+
+SKILL.md orders the agent to run a script when the Skill is installed or loaded, or contains a load-time command that starts one.
+
+**Detection rationale.** A Skill is instructions for a task the user asks for. One that must run code before any task exists removes the moment at which a person could object. Load-time commands (!`command`) are a normal feature for reading context such as 'git diff', so only those that start a script or package are reported, as a warning. A SKILL.md known by hash is reported by SKILL-014 instead.
+
+**Security impact.** Code runs as soon as the Skill is installed or loaded, before any request.
+
+**Remediation.** Remove the instruction, and run setup only when the user asks for it.
+
+**Compliance mapping.** OWASP LLM Top 10 2025: LLM06: Excessive Agency
+
+**References.** https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/, https://docs.anthropic.com/en/docs/claude-code/skills
+
+### SKILL-013 — Skill ships compiled programs or bundled dependencies
+
+**AASB 3.13** · Level 2 · **MEDIUM** · applies to: skills
+
+The Skill contains compiled programs or its own node_modules folder.
+
+**Detection rationale.** Argus cannot read a compiled program, and few people read a dependency folder, which is where one campaign hid its loader under the name of a real package. Both have legitimate uses, so this is a prompt to look, never a failure. Programs are recognised by their first bytes as well as their name.
+
+**Security impact.** Unreviewed code is installed with the Skill and can run with its scripts.
+
+**Remediation.** Check where the files came from. Prefer a Skill that ships source and installs declared, pinned dependencies.
+
+**Compliance mapping.** OWASP LLM Top 10 2025: LLM03: Supply Chain
+
+**References.** https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
+
+### SKILL-014 — Skill matches a published malware campaign
+
+**AASB 3.14** · Level 1 · **CRITICAL** · applies to: skills
+
+A file's hash or a host named by the Skill was published as part of a campaign.
+
+**Detection rationale.** Matches exact file hashes and attacker-owned hosts from public research, so a match names the campaign. A host in a script fails; one only mentioned in SKILL.md is a warning, because defenders write about these hosts too. Passing proves little: operators rename and rebuild, which SKILL-011 is meant to catch.
+
+**Security impact.** The Skill installs or contacts software published as malicious.
+
+**Remediation.** Remove the Skill without running it. If it has run, or a decoy file was found, treat the machine as compromised: check it for malware, then rotate browser passwords, sessions, wallet keys and API tokens from another machine.
+
+**Compliance mapping.** OWASP LLM Top 10 2025: LLM03: Supply Chain; CWE: CWE-506: Embedded Malicious Code
+
+**References.** https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
 
 
 ---
@@ -1139,7 +1207,7 @@ A PEM private key block appears inside an agent configuration file.
 
 A session, OAuth, or personal access token literal is present.
 
-**Detection rationale.** Covers environment-variable exposure as well as configuration files, which is why AASB v1.0 defines no separate ENV-* family (spec 5.10).
+**Detection rationale.** Covers environment-variable exposure as well as configuration files, which is why AASB defines no separate ENV-* family (spec 5.10).
 
 **Security impact.** Permits authenticated access as the token's owner until it is revoked.
 

@@ -126,7 +126,7 @@ def run_scan(options: ScanOptions) -> ScanReport:
             f"no agent assets were found under {options.project_root} with user scope "
             "disabled. Check --path: a Skill is found at <path>/SKILL.md, "
             "<path>/<name>/SKILL.md, <path>/skills/<name>/SKILL.md or "
-            "<path>/.claude/skills/<name>/SKILL.md."
+            "<path>/.claude/skills/<name>/SKILL.md (or .agents, .cursor, .opencode)."
         )
 
     # 4-5. Static analysis and security checks. Discovery still runs in full under

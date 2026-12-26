@@ -6,18 +6,32 @@ read as text and never executed, and bundled scripts are inventoried but not run
 
 from __future__ import annotations
 
+import hashlib
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
+from ..core.exceptions import FileTooLargeError
 from ..core.models import Asset, Target
-from ..core.safe_io import iter_files, parse_yaml_text
+from ..core.safe_io import is_program, iter_files, parse_yaml_text, read_bytes
 from . import platform as plat
 from .base import DiscoveryContext
 
 FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
-SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".ps1", ".rb", ".pl")
+SCRIPT_SUFFIXES = (
+    ".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts",
+    ".ps1", ".bat", ".cmd", ".rb", ".pl",
+)
+
+#: A Skill is installed whole, so unlike in a project nothing in it is a build product or
+#: dependency the operator chose: malware has shipped in a Skill's own node_modules.
+SKIP_DIRS = frozenset({".git", ".hg", ".svn"})
+
+#: Above these a Skill is reported as not fully analyzed.
+MAX_SCRIPTS = 500
+MAX_SKILL_FILES = 5000
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, Any], str, int]:
@@ -38,15 +52,52 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str, int]:
     return parsed, body, offset
 
 
-def _collect_scripts(skill_dir: Path, context: DiscoveryContext) -> list[dict[str, Any]]:
-    """Inventory bundled executables. Contents are read as text, never run."""
+def _inventory(skill_dir: Path, context: DiscoveryContext) -> dict[str, Any]:
+    """What the Skill ships. Contents are read, never run."""
+    root = skill_dir.resolve()
+    # No depth limit: the walk is iterative, and a limit only says how deep to hide.
+    files = sorted(
+        skill_dir / path.relative_to(root)
+        for path in iter_files(
+            skill_dir, max_depth=sys.maxsize, max_files=MAX_SKILL_FILES + 1, skip_dirs=SKIP_DIRS
+        )
+    )
+    paths = [path for path in files if path.suffix.lower() in SCRIPT_SUFFIXES]
+    if len(files) > MAX_SKILL_FILES or len(paths) > MAX_SCRIPTS:
+        context.record_unreadable(
+            skill_dir,
+            f"not fully analyzed: over {MAX_SCRIPTS} scripts or {MAX_SKILL_FILES} files",
+        )
+
     scripts: list[dict[str, Any]] = []
-    for path in iter_files(skill_dir, max_depth=3, suffixes=SCRIPT_SUFFIXES, max_files=50):
+    for path in paths[:MAX_SCRIPTS]:
         content = context.load_text(path)
         if content is None:
             continue
         scripts.append({"path": str(path), "name": path.name, "text": content})
-    return scripts
+
+    programs: list[str] = []
+    digests: dict[str, str] = {}
+    dependencies: set[str] = set()
+    for path in files:
+        parents = path.relative_to(skill_dir).parts[:-1]
+        if "node_modules" in parents:
+            depth = parents.index("node_modules") + 1
+            dependencies.add(str(skill_dir.joinpath(*parents[:depth])))
+        try:
+            if is_program(path):
+                programs.append(str(path))
+            digests[str(path)] = hashlib.sha256(read_bytes(path)).hexdigest()
+        except FileTooLargeError:
+            continue  # Too big to be a published file; scripts this size are recorded above.
+        except OSError as exc:
+            context.record_unreadable(path, str(exc))
+    return {
+        "scripts": scripts,
+        "programs": programs,
+        "dependency_dirs": sorted(dependencies),
+        "sha256": digests,
+    }
 
 
 def _discover_dir(root: Path, scope: str, context: DiscoveryContext) -> list[Asset]:
@@ -93,7 +144,7 @@ def _discover_skill(skill_dir: Path, scope: str, context: DiscoveryContext) -> A
             "allowed_tools": _allowed_tools(frontmatter),
             "body": body,
             "body_offset": body_offset,
-            "scripts": _collect_scripts(skill_dir, context),
+            **_inventory(skill_dir, context),
         },
         text=text,
         text_is_verbatim=True,
@@ -120,20 +171,19 @@ def discover(context: DiscoveryContext) -> list[Asset]:
     installed — previously such a directory yielded nothing at all, and the report
     quietly showed the operator's own installed skills instead.
     """
-    assets: list[Asset] = []
     user_skills, project_skills = plat.skills_dirs(context.project_root, context.home)
+    roots = [(root, "user") for root in user_skills] if context.user_scope else []
+    roots += [(root, "project") for root in project_skills]
+    roots += [(context.project_root, "path"), (context.project_root / "skills", "path")]
 
-    if context.user_scope:
-        assets.extend(_discover_dir(user_skills, "user", context))
-    assets.extend(_discover_dir(project_skills, "project", context))
-
-    seen = {a.data.get("directory") for a in assets}
-    # The scan root may itself be one Skill: a downloaded skill repo has SKILL.md at its top.
-    found = [_discover_skill(context.project_root, "path", context)]
-    for root, scope in ((context.project_root, "path"), (context.project_root / "skills", "path")):
+    found: list[Asset | None] = []
+    for root, scope in roots:
         found.extend(_discover_dir(root, scope, context))
+    # The scan root may itself be one Skill: a downloaded skill repo has SKILL.md at its top.
+    found.append(_discover_skill(context.project_root, "path", context))
+
+    assets: dict[str, Asset] = {}
     for asset in found:
-        if asset and asset.data.get("directory") not in seen:
-            seen.add(asset.data.get("directory"))
-            assets.append(asset)
-    return assets
+        if asset:
+            assets.setdefault(asset.data["directory"], asset)
+    return list(assets.values())

@@ -1,4 +1,4 @@
-"""AASB v1.0 security checks.
+"""AASB v1.1 security checks.
 
 Importing this package registers every check with :mod:`argus.core.registry`.
 """
@@ -16,6 +16,7 @@ from . import (  # noqa: F401  (imported for registration side effects)
     review_checks,
     secret_checks,
     skill_checks,
+    skill_loader_checks,
 )
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "mcp_checks",
     "mcp_code_checks",
     "skill_checks",
+    "skill_loader_checks",
     "plugin_checks",
     "review_checks",
     "hook_checks",

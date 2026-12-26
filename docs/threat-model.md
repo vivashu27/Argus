@@ -58,7 +58,12 @@ none:
 - **Network state.** Argus never fetches a URL it finds. A URL is classified by its
   host, not by retrieving it. Scanning is entirely offline.
 - **Compromise that has already happened.** Argus is a configuration auditor, not an EDR
-  or a forensics tool.
+  or a forensics tool. The exception is narrow: `SKILL-014` recognises the decoy files one
+  campaign leaves behind.
+- **Hidden code it has no pattern for.** `SKILL-011` reads one JavaScript or Python file at
+  a time. Code that builds the word `eval` from pieces, decodes in one file and runs in
+  another, or sits in a file with an unusual extension will pass.
+- **Skills inside plugins.** Their files get the `PLUGIN-*` checks, not the `SKILL-*` ones.
 
 ### Deliberate limits
 
@@ -68,7 +73,7 @@ none:
 | No fetching of discovered URLs | Fetching a URL from a hostile config is an SSRF primitive |
 | No network access during a scan | Scan results depend only on local state, so they are reproducible and leak nothing |
 | No credential file contents read | Reading live tokens for no analytic gain is its own risk |
-| Depth-limited project walk | Bounds runtime and avoids surprising the operator |
+| Depth-limited project walk | Bounds runtime and avoids surprising the operator. A Skill is read at any depth, up to 500 scripts and 5,000 files; past that it is reported as not fully analyzed |
 | Tiered command detection | A scanner that flags every `curl` gets switched off |
 
 ---
@@ -94,7 +99,7 @@ data through the scan, escape the scan root, or exhaust resources.
 | Symlink loop / escape | Directory symlinks are never traversed; escapes are reported as FS-006 | `core/safe_io.py` |
 | Memory exhaustion via huge file | 5 MiB read cap, enforced on the read, not just on `stat` | `core/safe_io.py` |
 | Special files (`/dev/zero`, FIFOs) | Regular-file check, since `stat` reports size 0 for these | `core/safe_io.py` |
-| ReDoS via crafted input | Lines over 4000 chars skipped; no nested unbounded quantifiers | `analysis/*` |
+| ReDoS via crafted input | Lines over 4000 chars skipped, or patterns that scan them in linear time; no nested unbounded quantifiers | `analysis/*` |
 | Report flooding | Per-check finding caps; evidence snippets truncated to 200 chars | `analysis/redaction.py` |
 | Secret leakage through the report | Redaction at the point of detection, asserted across every reporter | `analysis/redaction.py` |
 | XSS in the HTML report | Every value HTML-escaped; report is self-contained with no external subresources | `reporters/html.py` |

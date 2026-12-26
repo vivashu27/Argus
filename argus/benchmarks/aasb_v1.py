@@ -1,4 +1,4 @@
-"""Argus Agent Security Benchmark (AASB) v1.0.
+"""Argus Agent Security Benchmark (AASB) v1.1.
 
 A CIS-inspired configuration baseline. **Not** an official CIS benchmark, and not
 affiliated with or certified by CIS, Anthropic, or any other organization.
@@ -18,7 +18,7 @@ from ..core.registry import all_checks
 
 NAME = "Argus Agent Security Benchmark"
 SHORT_NAME = "AASB"
-VERSION = "1.0"
+VERSION = "1.1"
 FULL_NAME = f"{NAME} ({SHORT_NAME}) v{VERSION}"
 DESCRIPTION = "CIS-inspired security configuration baseline for AI-agent environments"
 

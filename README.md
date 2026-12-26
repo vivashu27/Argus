@@ -137,12 +137,19 @@ argus scan --path ./proj --no-user-scope   # only --path; skip ~/.claude entirel
 **Where Skills are looked for.** `--path` can name a single Skill (a folder with
 `SKILL.md` at its top, as a downloaded skill repository has, or the `SKILL.md` file
 itself) or a folder of Skills: `<path>/<name>/SKILL.md`, `<path>/skills/<name>/` and
-`<path>/.claude/skills/<name>/` are all found. If nothing is found, Argus says so
+`<path>/.claude/skills/<name>/` are all found. `.agents`, `.cursor` and `.opencode`
+are searched like `.claude`, in the project and in your home folder, so a Skill copied
+into several of them is reported once per copy. If nothing is found, Argus says so
 rather than reporting a clean scan.
 
 ```bash
 argus scan --path ./downloaded-skill --no-user-scope   # vet a Skill before installing it
 ```
+
+**Scan a Skill before it runs, not after.** Published malware has replaced itself with a
+clean file on first run. After that, the most Argus can find is the leftover file or the
+wording of `SKILL.md`. Skills inside plugins get the `PLUGIN-*` checks but not yet the
+`SKILL-*` ones; to apply those, point `--path` at the plugin's folder.
 
 ### Severity vs exit codes
 
@@ -357,14 +364,14 @@ fingerprint, so moving code does not churn the file.
 
 ## The benchmark
 
-**AASB v1.0** — 71 deterministic checks in 8 sections, plus 5 advisory checks in section 10.
+**AASB v1.1** — 75 deterministic checks in 8 sections, plus 5 advisory checks in section 10.
 Check IDs are canonical; CIS-style numbers are derived (`CLAUDE-001` → AASB `1.1`).
 
 | § | Section | Prefix | Checks | Run by |
 |---|---|---|---|---|
 | 1 | Claude Configuration | `CLAUDE-` | 10 | `scan` |
 | 2 | MCP Security | `MCP-` | 20 | `scan` |
-| 3 | Skills | `SKILL-` | 10 | `scan` |
+| 3 | Skills | `SKILL-` | 14 | `scan` |
 | 4 | Plugins | `PLUGIN-` | 8 | `scan` |
 | 5 | Hooks | `HOOK-` | 6 | `scan` |
 | 6 | Instruction Files | `INSTR-` | 5 | `scan` |

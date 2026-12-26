@@ -226,7 +226,7 @@ class AuthTokens(_SecretFamilyCheck):
         applies_to=SECRET_TARGETS,
         rationale=(
             "Covers environment-variable exposure as well as configuration files, which is "
-            "why AASB v1.0 defines no separate ENV-* family (spec 5.10)."
+            "why AASB defines no separate ENV-* family (spec 5.10)."
         ),
         security_impact="Permits authenticated access as the token's owner until it is revoked.",
         remediation="Revoke the token, reissue with minimal scope, and store it outside configuration.",
