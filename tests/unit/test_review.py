@@ -7,6 +7,7 @@ including the answers a model should not be believed about — not the model its
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -130,8 +131,6 @@ class TestResponseGrounding:
         return build(_asset(text=text))
 
     def _response(self, **overrides) -> str:
-        import json
-
         entry = {
             "check_id": "DYN-001",
             "verdict": "fail",
@@ -686,3 +685,107 @@ class TestNothingUnscannedLeavesTheMachine:
         payload = build(_asset(text=f"# Notes\n{line}\nshort line\n"))
         assert FAKE_AWS_KEY not in payload.body
         assert "short line" in payload.body
+
+
+_ALL_PASS = json.dumps(
+    {"findings": [{"check_id": c.check_id, "verdict": "pass"} for c in CRITERIA]}
+)
+
+
+class TestEveryAssetIsAccountedFor:
+    """Audit regression: a component missing from the report reads as one that passed."""
+
+    @pytest.fixture
+    def review(self, tmp_path, monkeypatch):
+        """``argus review`` over one empty and two ordinary Skills, with HTTP stubbed."""
+        import io
+
+        from typer.testing import CliRunner
+
+        from argus.cli import app
+        from argus.rules import providers
+
+        repo, home, cwd = tmp_path / "repo", tmp_path / "home", tmp_path / "cwd"
+        for directory in (home, cwd):
+            directory.mkdir()
+        for name, text in {"a-empty": " \n", "b-one": "One.\n", "c-two": "Two.\n"}.items():
+            (repo / "skills" / name).mkdir(parents=True)
+            (repo / "skills" / name / "SKILL.md").write_text(text)
+
+        sent: list[str] = []
+
+        def urlopen(request, timeout):
+            sent.append(request.data.decode())
+            reply = {"model": "mock", "choices": [{"message": {"content": _ALL_PASS}}]}
+            return io.BytesIO(json.dumps(reply).encode())
+
+        monkeypatch.setattr(providers.urllib.request, "urlopen", urlopen)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("OPENAI_API_KEY", "k")
+        monkeypatch.chdir(cwd)
+
+        def run(*args):
+            result = CliRunner().invoke(app, [
+                "review", "--path", str(repo), "--no-user-scope", "--provider", "openai", "--yes",
+                "-f", "json", "-o", str(tmp_path / "out"), *args,
+            ])
+            assert result.exit_code == 0, result.output
+            report = json.loads(next((tmp_path / "out").glob("*.json")).read_text())
+            statuses: dict[str, set[str]] = {}
+            for finding in report["findings"]:
+                statuses.setdefault(finding["asset"], set()).add(finding["status"])
+            return statuses, sent
+
+        return run
+
+    def test_a_refused_component_is_manual_in_the_report(self, review):
+        statuses, sent = review()
+        assert statuses == {
+            "skill:a-empty": {"MANUAL"}, "skill:b-one": {"PASS"}, "skill:c-two": {"PASS"},
+        }
+        assert len(sent) == 2
+
+    def test_a_component_past_the_limit_is_manual_in_the_report(self, review):
+        statuses, sent = review("--limit", "1")
+        assert statuses["skill:b-one"] == {"PASS"}
+        assert statuses["skill:c-two"] == {"MANUAL"}
+        assert len(sent) == 1
+
+    def test_a_run_where_everything_is_refused_still_reports(self, review, monkeypatch):
+        """Nothing is sent, so no key is needed either."""
+        monkeypatch.delenv("OPENAI_API_KEY")
+        statuses, sent = review("--component", "a-empty")
+        assert statuses == {"skill:a-empty": {"MANUAL"}}
+        assert sent == []
+
+
+def test_parallel_reviews_survive_a_model_that_rejects_temperature():
+    """Regression: the first worker to fall back switched off the retry for the others."""
+    import threading
+
+    from argus.reviewer_cli import run
+    from argus.rules.providers import LLMError, build_provider
+
+    together = threading.Barrier(4, timeout=5)
+
+    def transport(spec, raw):
+        if "temperature" in json.loads(raw):
+            together.wait()
+            raise LLMError("openai: HTTP 400 — Unsupported value: 'temperature'")
+        return {"model": "mock", "choices": [{"message": {"content": _ALL_PASS}}]}
+
+    payloads = [build(_asset(asset_id=f"instructions:project:{i}.md")) for i in range(4)]
+    provider = build_provider("openai", api_key="k", transport=transport)
+    assert [r.error for r in run(payloads, provider, workers=4)] == [""] * 4
+
+
+@pytest.mark.parametrize("target, kwargs", [
+    (Target.SKILLS, {"data": {"scripts": [
+        {"path": f"/tmp/{i}.py", "name": f"{i}.py", "text": "x\n"} for i in range(12)]}}),
+    (Target.PLUGINS, {"data": {"files": [
+        {"path": f"/tmp/{i}.py", "relative": f"{i}.py", "text": "x\n"} for i in range(12)]}}),
+    (Target.MCP, {"code_files": [(Path(f"/tmp/{i}.py"), "x\n") for i in range(12)]}),
+])
+def test_files_left_out_of_a_payload_are_marked(target, kwargs):
+    """The model is told truncation is marked, so an unmarked gap reads as 'nothing there'."""
+    assert "4 more file(s) not shown" in build(_asset(target, **kwargs)).body

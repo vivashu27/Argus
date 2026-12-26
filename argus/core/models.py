@@ -174,6 +174,23 @@ class Evidence:
         }
 
 
+@dataclass(frozen=True)
+class Segment:
+    """A run of lines in a composed text that came from one real file.
+
+    Tracked in lines rather than offsets because redaction rewrites whole lines before a
+    review payload is sent: offsets shift under it, line numbers do not.
+    """
+
+    first_line: int
+    last_line: int
+    path: Path | None
+    #: Line in the source file matching ``first_line``. ``None`` where the region belongs
+    #: to the file but is not a run of its lines: a header Argus composed, or a command
+    #: decoded out of a JSON string.
+    source_line: int | None
+
+
 @dataclass
 class Asset:
     """A discovered artifact to be audited."""
@@ -197,6 +214,22 @@ class Asset:
     #: a line number derived from a reconstruction would not point at anything the
     #: reader can open. Defaults to False so a new discoverer has to opt in.
     text_is_verbatim: bool = False
+
+    #: Where each part of ``text`` came from, when it joins more than one file.
+    segments: list[Segment] = field(default_factory=list)
+
+    def locate(self, line: int) -> tuple[Path | None, int | None]:
+        """The real file and line behind a 1-based line of ``text``.
+
+        The line is None where ``text`` is a reconstruction: a number derived from one
+        would not point at anything the reader can open.
+        """
+        for segment in self.segments:
+            if segment.first_line <= line <= segment.last_line:
+                if segment.source_line is None:
+                    return segment.path, None
+                return segment.path, segment.source_line + line - segment.first_line
+        return self.path, line if self.text_is_verbatim else None
 
     @property
     def label(self) -> str:

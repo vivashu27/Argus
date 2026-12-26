@@ -1,7 +1,8 @@
-"""Provider adapters for AI rule generation, built on the standard library only.
+"""Provider adapters for the two LLM features, built on the standard library only.
 
-Used solely by :mod:`argus.rules.generate`. Nothing scanned is ever sent through
-here — the payload is the operator's own prompt plus the rule schema.
+:mod:`argus.rules.generate` sends the operator's own prompt plus the rule schema.
+``argus review`` sends scanned components, redacted by :mod:`argus.review.payload`.
+``argus scan`` never imports this module.
 
 Argus is a security tool, so its dependency surface is part of its threat model.
 Adding the official SDKs for four providers would pull a large transitive tree in
@@ -191,11 +192,14 @@ class Provider:
 
     def complete(self, system: str, user: str) -> LLMResponse:
         """Issue one completion. Raises :class:`LLMError` on any failure."""
+        # Read before sending: reviews share a provider across threads, so by the time
+        # this request fails another may already have cleared the flag.
+        sent_temperature = self.send_temperature
         try:
             return self._send(system, user)
         except LLMError as exc:
             message = str(exc).lower()
-            if not (self.send_temperature and "temperature" in message
+            if not (sent_temperature and "temperature" in message
                     and "unsupported" in message):
                 raise
         # Reasoning models (OpenAI o-series, gpt-5) accept only their default

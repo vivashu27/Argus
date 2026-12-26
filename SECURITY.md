@@ -47,10 +47,16 @@ Argus is read-only and never executes what it scans. Specifically it does not:
 - run commands found in configuration or instruction files
 - deserialize scanned content into executable objects
 
-**Argus makes no network requests while scanning.** The one command that uses the
-network is `argus rule new`, which asks an AI provider to write a rule from your
-prompt. What it sends is your prompt and the rule schema — never scanned
-configuration, file contents, paths or hostnames. API keys are read from environment
+**`argus scan` makes no network requests.** Two other commands do, and both contact
+only the AI provider you choose:
+
+- `argus rule new` sends your prompt and the rule schema — never scanned
+  configuration, file contents, paths or hostnames.
+- `argus review` sends the text of the components you select, with detected
+  credentials redacted, after asking you to confirm (`--yes` skips the question,
+  `--dry-run` sends nothing).
+
+API keys are read from environment
 variables only, never from `argus.yaml`, which Argus itself scans.
 
 These properties are enforced by tests, notably

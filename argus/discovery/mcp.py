@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, read_json
 from . import mcp_code
 from . import platform as plat
 from .base import DiscoveryContext
@@ -76,55 +75,40 @@ def _from_mapping(
 def discover(context: DiscoveryContext) -> list[Asset]:
     assets: list[Asset] = []
 
+    def add_from(path: Path, scope: str) -> None:
+        document = context.load_json(path)
+        if document and isinstance(document.data, dict):
+            assets.extend(_from_mapping(document.data.get("mcpServers"), path, scope, context))
+
     # 1. Claude Desktop configuration (user scope)
-    desktop_config = plat.claude_desktop_config(context.home)
-    if context.user_scope and desktop_config.is_file() and is_readable(desktop_config):
-        data = read_json(desktop_config)
-        if isinstance(data, dict):
-            assets.extend(
-                _from_mapping(data.get("mcpServers"), desktop_config, "claude-desktop", context)
-            )
+    if context.user_scope:
+        add_from(plat.claude_desktop_config(context.home), "claude-desktop")
 
     # 2. Project-scoped .mcp.json
-    project_mcp = plat.project_mcp_file(context.project_root)
-    if project_mcp.is_file():
-        if is_readable(project_mcp):
-            data = read_json(project_mcp)
-            if isinstance(data, dict):
-                assets.extend(_from_mapping(data.get("mcpServers"), project_mcp, "project", context))
-        else:
-            context.record_unreadable(project_mcp, "permission denied")
+    add_from(plat.project_mcp_file(context.project_root), "project")
 
     # 3. Per-project blocks in ~/.claude.json (user scope)
     global_state = plat.claude_json(context.home)
-    if context.user_scope and global_state.is_file() and is_readable(global_state):
-        data = read_json(global_state)
-        if isinstance(data, dict):
-            projects = data.get("projects")
-            if isinstance(projects, dict):
-                for project_path, block in projects.items():
-                    if not isinstance(block, dict):
-                        continue
-                    assets.extend(
-                        _from_mapping(
-                            block.get("mcpServers"),
-                            global_state,
-                            f"claude-code:{project_path}",
-                            context,
-                        )
+    document = context.load_json(global_state) if context.user_scope else None
+    projects = document.data.get("projects") if document and isinstance(document.data, dict) else None
+    if isinstance(projects, dict):
+        for project_path, block in projects.items():
+            if isinstance(block, dict):
+                assets.extend(
+                    _from_mapping(
+                        block.get("mcpServers"),
+                        global_state,
+                        f"claude-code:{project_path}",
+                        context,
                     )
+                )
 
     # 4. Claude Code settings files may also carry MCP definitions.
     settings_sources = list(plat.project_settings_files(context.project_root))
     if context.user_scope:
         settings_sources = [*plat.claude_settings_files(context.home), *settings_sources]
     for settings_path in settings_sources:
-        if settings_path.is_file() and is_readable(settings_path):
-            data = read_json(settings_path)
-            if isinstance(data, dict):
-                assets.extend(
-                    _from_mapping(data.get("mcpServers"), settings_path, "claude-code", context)
-                )
+        add_from(settings_path, "claude-code")
 
     servers = _dedupe(assets)
 

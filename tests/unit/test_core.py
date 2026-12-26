@@ -283,10 +283,8 @@ class TestSafeIO:
         path.write_bytes(b"\xff\xfe\x00invalid")
         assert isinstance(safe_io.read_text(path), str)
 
-    def test_malformed_json_returns_none(self, tmp_path):
-        path = tmp_path / "bad.json"
-        path.write_text("{not json")
-        assert safe_io.read_json(path) is None
+    def test_malformed_json_returns_none(self):
+        assert safe_io.parse_json_text("{not json") is None
 
     def test_malformed_yaml_returns_none(self, tmp_path):
         path = tmp_path / "bad.yaml"

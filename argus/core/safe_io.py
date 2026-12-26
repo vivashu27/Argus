@@ -75,26 +75,45 @@ def read_text(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def read_json(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> Any:
-    """Parse JSON. Returns ``None`` for malformed input rather than raising."""
+#: Real configuration nests a few levels. Anything past this exists to exhaust the
+#: recursive code that later walks it.
+MAX_NESTING = 100
+
+
+def parse_json_text(text: str) -> Any:
+    """Parse JSON. Returns ``None`` for malformed input rather than raising.
+
+    Containers past ``MAX_NESTING`` are emptied rather than the file refused: refusing
+    would let a line of junk brackets hide everything else in it.
+    """
     try:
-        return json.loads(read_text(path, max_bytes))
-    except (json.JSONDecodeError, ValueError):
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
         return None
+    level = [parsed] if isinstance(parsed, (dict, list)) else []
+    for _ in range(MAX_NESTING):
+        level = [
+            child
+            for value in level
+            for child in (value.values() if isinstance(value, dict) else value)
+            if isinstance(child, (dict, list))
+        ]
+    for value in level:
+        value.clear()
+    return parsed
 
 
 def read_yaml(path: Path, max_bytes: int = DEFAULT_MAX_BYTES) -> Any:
     """Parse YAML with ``safe_load`` only — never ``yaml.load`` (spec 2)."""
-    try:
-        return yaml.safe_load(read_text(path, max_bytes))
-    except yaml.YAMLError:
-        return None
+    return parse_yaml_text(read_text(path, max_bytes))
 
 
 def parse_yaml_text(text: str) -> Any:
+    """Parse YAML. Returns ``None`` for malformed input rather than raising."""
     try:
         return yaml.safe_load(text)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, RecursionError):
+        # ValueError is an impossible date such as 2024-13-45, which PyYAML lets escape.
         return None
 
 

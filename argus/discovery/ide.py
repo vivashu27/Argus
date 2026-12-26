@@ -8,7 +8,7 @@ dedicated ``IDE-*`` checks (spec 5.9).
 from __future__ import annotations
 
 from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, read_json
+from ..core.safe_io import parse_json_text
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -53,17 +53,18 @@ def discover(context: DiscoveryContext) -> list[Asset]:
             )
         else:
             settings = directory / "settings.json"
-            if settings.is_file() and is_readable(settings):
-                data = read_json(settings)
-                if isinstance(data, dict):
-                    assets.append(
-                        Asset(
-                            asset_id=f"ide:{directory.parent.name}-settings",
-                            target=Target.IDE,
-                            path=settings,
-                            data={"editor": directory.parent.name, "settings": data},
-                            source=str(settings),
-                        )
+            # Not load_json: editors allow comments here, so failing to parse is ordinary
+            # and no check reads this asset. Reporting it would be noise on every scan.
+            data = parse_json_text(context.load_text(settings) or "")
+            if isinstance(data, dict):
+                assets.append(
+                    Asset(
+                        asset_id=f"ide:{directory.parent.name}-settings",
+                        target=Target.IDE,
+                        path=settings,
+                        data={"editor": directory.parent.name, "settings": data},
+                        source=str(settings),
                     )
+                )
 
     return assets

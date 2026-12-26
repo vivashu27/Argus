@@ -229,6 +229,14 @@ class TestSkillChecks:
 
 
 class TestHookChecks:
+    def test_claude009_does_not_pass_a_malformed_desktop_config(self, project, home):
+        asset = Asset(
+            asset_id="claude-desktop:config", target=Target.CLAUDE_DESKTOP,
+            path=Path("/tmp/claude_desktop_config.json"), data={"config": {}, "malformed": True},
+        )
+        findings = run_check(claude_checks.DesktopBypassPermissions, [asset], project, home)
+        assert [f.status for f in findings] == [Status.MANUAL]
+
     def test_hook001_flags_interpolation(self, project, home):
         asset = hook_asset("PreToolUse", "echo $CLAUDE_TOOL_INPUT | process.sh")
         findings = run_check(hook_checks.HookUnvalidatedInterpolation, [asset], project, home)

@@ -427,7 +427,7 @@ def render(report: ScanReport) -> str:
 
     if metadata.unreadable_paths:
         html.append("<h2>Unreadable Paths</h2>")
-        html.append("<p class='sub'>Discovered but unreadable — coverage is incomplete here.</p>")
+        html.append("<p class='sub'>Discovered but could not be read or parsed — coverage is incomplete here.</p>")
         html.append("<ul class='plain'>")
         for entry in metadata.unreadable_paths:
             html.append(f"<li><code>{_e(entry)}</code></li>")

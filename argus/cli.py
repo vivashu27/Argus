@@ -113,6 +113,44 @@ def _resolve_exceptions(config: ArgusConfig) -> list[Exception_]:
     return out
 
 
+def _prepare(
+    path: Path | None,
+    *,
+    config_file: Path | None = None,
+    triage: Path | None = None,
+    user_scope: bool = True,
+    verbose: bool = False,
+) -> tuple[ScanOptions, ArgusConfig]:
+    """What every command that scans must agree on: which directory, and the operator's
+    accepted risks, weights and triage. What to select is left to the command.
+    """
+    try:
+        # The operator's directory, not --path: a scanned repo must not configure
+        # its own scan (exclude checks, zero weights, raise the exit-code gate).
+        config = load_config(find_config(Path.cwd(), config_file))
+    except ArgusConfigError as exc:
+        _fail(str(exc))
+
+    if path is None and config.path:
+        path = Path(config.path)
+    project_root = (path or Path.cwd()).expanduser()
+    if not project_root.exists():
+        _fail(f"path does not exist: {project_root}")
+    if project_root.is_file():  # --path ./skill/SKILL.md means the folder it sits in
+        project_root = project_root.parent
+
+    options = ScanOptions(
+        project_root=project_root,
+        exceptions=_resolve_exceptions(config),
+        weights=config.weights or None,
+        score_accepted_risk=config.score_accepted_risk,
+        user_scope=user_scope,
+        triage_path=_triage_path(triage, Path.cwd()),  # same reason as argus.yaml
+        verbose=verbose,
+    )
+    return options, config
+
+
 @app.command()
 def scan(
     all_targets: bool = typer.Option(False, "--all", help="Scan every target (default when --target is omitted)."),
@@ -141,22 +179,14 @@ def scan(
     if no_color:
         console = Console(no_color=True, force_terminal=False)
 
-    project_root = (path or Path.cwd()).expanduser()
-    if not project_root.exists():
-        _fail(f"path does not exist: {project_root}")
-    if project_root.is_file():  # --path ./skill/SKILL.md means the folder it sits in
-        project_root = project_root.parent
-
     # --- configuration, CLI takes precedence (spec 9) ------------------------
-    try:
-        # The operator's directory, not --path: a scanned repo must not configure
-        # its own scan (exclude checks, zero weights, raise the exit-code gate).
-        config = load_config(find_config(Path.cwd(), config_file))
-    except ArgusConfigError as exc:
-        _fail(str(exc))
-
-    if config.path and path is None:
-        project_root = Path(config.path).expanduser()
+    options, config = _prepare(
+        path,
+        config_file=config_file,
+        triage=triage,
+        user_scope=not no_user_scope,
+        verbose=verbose,
+    )
 
     targets = _parse_enum_list(target, Target.parse, "target")
     if targets is None and config.include and not all_targets:
@@ -192,22 +222,13 @@ def scan(
         _fail("--rules-only needs rules: pass --rules FILE|DIR, or set 'rules:' in argus.yaml")
 
     # --- run ------------------------------------------------------------------
-    options = ScanOptions(
-        project_root=project_root,
-        targets=targets,
-        categories=categories,
-        include_ids=list(check) if check else None,
-        exclude_ids=exclude_ids or None,
-        level=effective_level,
-        exceptions=_resolve_exceptions(config),
-        weights=config.weights or None,
-        score_accepted_risk=config.score_accepted_risk,
-        user_scope=not no_user_scope,
-        rule_paths=rule_paths,
-        rules_only=rules_only,
-        triage_path=_triage_path(triage, Path.cwd()),  # same reason as argus.yaml
-        verbose=verbose,
-    )
+    options.targets = targets
+    options.categories = categories
+    options.include_ids = list(check) if check else None
+    options.exclude_ids = exclude_ids or None
+    options.level = effective_level
+    options.rule_paths = rule_paths
+    options.rules_only = rules_only
 
     try:
         report = run_scan(options)
@@ -399,16 +420,13 @@ def check(
     path: Path | None = typer.Option(None, "--path", "-p", help="Project root to scan."),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all evidence."),
 ) -> None:
-    """Run exactly one check. Alias for 'argus scan --check ID'."""
+    """Run exactly one check, whatever argus.yaml selects. Any open FAIL exits 1."""
     if get_check(check_id) is None:
         _fail(f"unknown check: {check_id}. Try 'argus list-checks'.")
 
     log.configure(verbose=verbose)
-    options = ScanOptions(
-        project_root=(path or Path.cwd()).expanduser(),
-        include_ids=[check_id],
-        verbose=verbose,
-    )
+    options, _ = _prepare(path, verbose=verbose)
+    options.include_ids = [check_id]
     try:
         report = run_scan(options)
     except Exception as exc:  # noqa: BLE001
@@ -454,28 +472,23 @@ def review(
     if no_color:
         console = Console(no_color=True, force_terminal=False)
 
-    from .review.reviewer import consent_line
+    from .review.reviewer import Review, consent_line
     from .reviewer_cli import prepare
     from .reviewer_cli import run as run_reviews
     from .rules.providers import SPECS, LLMError, build_provider
 
-    project_root = (path or Path.cwd()).expanduser()
-    if not project_root.exists():
-        _fail(f"path does not exist: {project_root}")
-    if project_root.is_file():  # --path ./skill/SKILL.md means the folder it sits in
-        project_root = project_root.parent
-
+    options, _ = _prepare(path, user_scope=not no_user_scope, verbose=verbose)
     targets = _parse_enum_list(target, Target.parse, "target")
     payloads, refused = prepare(
-        project_root,
-        user_scope=not no_user_scope,
+        options.project_root,
+        user_scope=options.user_scope,
         targets=targets,
         only=set(component) if component else None,
         limit=limit,
     )
-    for asset_id, reason in refused:
-        err_console.print(Text(f"  skipped {asset_id}: {reason}", style="yellow"))
-    if not payloads:
+    for item in refused:
+        err_console.print(Text(f"  skipped {item.asset_id}: {item.error}", style="yellow"))
+    if not payloads and not refused:
         _fail("no reviewable components found. Check --path and --target.")
 
     # Dry run is answered before a provider is built, so "show me what would leave
@@ -504,21 +517,23 @@ def review(
         err_console.print(Text("dry run — nothing was sent.", style="green"))
         raise typer.Exit(EXIT_OK)
 
-    try:
-        provider = build_provider(provider_name, model=model)
-    except LLMError as exc:
-        _fail(str(exc))
+    reviews: list[Review] = []
+    if payloads:
+        try:
+            provider = build_provider(provider_name, model=model)
+        except LLMError as exc:
+            _fail(str(exc))
 
-    err_console.print(Text(consent_line(provider, payloads), style="bold"))
-    if verbose:
-        for payload in payloads:
-            err_console.print(
-                Text(f"  {payload.asset_id}  ~{payload.approx_tokens:,} tokens", style="dim")
-            )
-    if not yes and not typer.confirm("Send these components for review?"):
-        _fail("cancelled — nothing was sent.", EXIT_OK)
+        err_console.print(Text(consent_line(provider, payloads), style="bold"))
+        if verbose:
+            for payload in payloads:
+                err_console.print(
+                    Text(f"  {payload.asset_id}  ~{payload.approx_tokens:,} tokens", style="dim")
+                )
+        if not yes and not typer.confirm("Send these components for review?"):
+            _fail("cancelled — nothing was sent.", EXIT_OK)
 
-    reviews = run_reviews(payloads, provider, workers=workers)
+        reviews = run_reviews(payloads, provider, workers=workers)
     for item in reviews:
         if item.error:
             err_console.print(Text(f"  {item.asset_id}: {item.error}", style="yellow"))
@@ -527,13 +542,8 @@ def review(
                 err_console.print(Text(f"  {item.asset_id}: discarded — {note}", style="dim"))
     logger.debug("reviewed %d of %d", sum(1 for r in reviews if r.usable), len(payloads))
 
-    options = ScanOptions(
-        project_root=project_root,
-        categories={Category.DYNAMIC},
-        user_scope=not no_user_scope,
-        reviews=reviews,
-        verbose=verbose,
-    )
+    options.categories = {Category.DYNAMIC}
+    options.reviews = [*reviews, *refused]
     try:
         report = run_scan(options)
     except Exception as exc:  # noqa: BLE001
@@ -652,15 +662,11 @@ def rule_test(
 ) -> None:
     """Run rules against this environment and show only their findings."""
     log.configure(verbose=False)
+    options, _ = _prepare(path, user_scope=not no_user_scope)
+    options.rule_paths = list(paths)
+    options.rules_only = True
     try:
-        report = run_scan(
-            ScanOptions(
-                project_root=(path or Path.cwd()).expanduser(),
-                user_scope=not no_user_scope,
-                rule_paths=list(paths),
-                rules_only=True,
-            )
-        )
+        report = run_scan(options)
     except Exception as exc:  # noqa: BLE001
         _fail(f"scan failed: {type(exc).__name__}: {exc}", EXIT_SCANNER_ERROR)
 

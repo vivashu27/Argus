@@ -291,7 +291,7 @@ class HookDangerousCommand(Check):
             warning: list[Evidence] = []
             for match in commands.scan_text(_hook_text(asset)):
                 item = self.evidence(
-                    path=asset.data.get("script_path") or asset.path,
+                    asset=asset,
                     line=match.line,
                     snippet=match.context,
                     reason=(
@@ -348,7 +348,7 @@ class HookSensitiveFileAccess(Check):
                 if hit:
                     evidence.append(
                         self.evidence(
-                            path=asset.data.get("script_path") or asset.path,
+                            asset=asset,
                             line=lineno,
                             snippet=line.strip()[:200],
                             reason=description,
@@ -408,22 +408,24 @@ class HookNetworkCommunication(Check):
                 m.line for m in matches
                 if m.is_failing and m.threat.value == "REMOTE_CODE_EXECUTION"
             }
+            network_lines: set[int] = set()
             for match in matches:
                 if match.line in rce_lines and match.threat.value == "NETWORK_ACCESS":
                     continue
                 if match.threat.value in ("NETWORK_ACCESS", "DATA_EXFILTRATION"):
+                    network_lines.add(match.line)
                     evidence.append(
-                        self.evidence(path=asset.data.get("script_path") or asset.path,
+                        self.evidence(asset=asset,
                                       line=match.line, snippet=match.context,
                                       reason=match.description)
                     )
-            reported = {e.line for e in evidence} | rce_lines
+            reported = network_lines | rce_lines
             for lineno, line in enumerate(text.splitlines(), start=1):
                 if lineno in reported:
                     continue
                 if any(marker in line for marker in self.NETWORK_MARKERS):
                     evidence.append(
-                        self.evidence(path=asset.data.get("script_path") or asset.path,
+                        self.evidence(asset=asset,
                                       line=lineno, snippet=line.strip()[:200],
                                       reason="Network client invocation")
                     )
@@ -446,7 +448,7 @@ class HookNetworkCommunication(Check):
                         "Hook performs outbound network communication.",
                         evidence[:4]
                         + [
-                            self.evidence(path=asset.path, line=line, snippet=url,
+                            self.evidence(asset=asset, line=line, snippet=url,
                                           reason=f"Outbound endpoint '{host}'")
                             for line, host, url in external[:3]
                         ],
@@ -496,7 +498,7 @@ class HookObfuscatedCode(Check):
                         "Hook contains obfuscated or encoded code.",
                         [
                             self.evidence(
-                                path=asset.data.get("script_path") or asset.path,
+                                asset=asset,
                                 line=lineno,
                                 snippet=snippet,
                                 reason="Encoded payload or dynamic evaluation construct",

@@ -100,6 +100,7 @@ def skill_asset(name: str, body: str, frontmatter: dict | None = None, scripts=N
             "scripts": scripts or [],
         },
         text=body,
+        text_is_verbatim=True,
         source=f"/tmp/skills/{name}/SKILL.md",
     )
 
@@ -131,6 +132,7 @@ def instruction_asset(text: str, name: str = "CLAUDE.md") -> Asset:
         path=Path(f"/tmp/{name}"),
         data={"scope": "project", "name": name, "lines": text.count("\n") + 1},
         text=text,
+        text_is_verbatim=True,
         source=f"/tmp/{name}",
     )
 

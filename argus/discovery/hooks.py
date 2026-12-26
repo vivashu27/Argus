@@ -10,9 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..core.exceptions import ArgusError
-from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, read_json, read_text
+from ..core.models import Asset, Segment, Target
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -29,7 +27,9 @@ HOOK_EVENTS = (
 )
 
 
-def _script_text(command: str, base_dirs: list[Path]) -> tuple[str, str | None]:
+def _script_text(
+    command: str, base_dirs: list[Path], context: DiscoveryContext
+) -> tuple[str, str | None]:
     """Best-effort resolution of a hook command to a script on disk.
 
     Only the first whitespace-delimited token that looks like a path is considered,
@@ -44,11 +44,9 @@ def _script_text(command: str, base_dirs: list[Path]) -> tuple[str, str | None]:
         candidates = [Path(cleaned)] if Path(cleaned).is_absolute() else []
         candidates += [base / cleaned for base in base_dirs]
         for candidate in candidates:
-            try:
-                if candidate.is_file() and not candidate.is_symlink() and is_readable(candidate):
-                    return read_text(candidate), str(candidate)
-            except (OSError, ValueError, ArgusError):
-                continue
+            text = context.load_text(candidate, follow_symlink=False)
+            if text is not None:
+                return text, str(candidate)
     return "", None
 
 
@@ -57,6 +55,7 @@ def _extract(
     source: Path,
     scope: str,
     base_dirs: list[Path],
+    context: DiscoveryContext,
 ) -> list[Asset]:
     """Parse a ``hooks`` mapping into individual hook assets."""
     if not isinstance(hooks_block, dict):
@@ -82,7 +81,15 @@ def _extract(
                 if not command:
                     continue
                 index += 1
-                script_text, script_path = _script_text(command, base_dirs)
+                script_text, script_path = _script_text(command, base_dirs, context)
+                text = command + ("\n" + script_text if script_text else "")
+                # Counted with splitlines, as the analyzers count.
+                command_lines = len((command + "\n").splitlines())
+                segments = [Segment(1, command_lines, source, None)]
+                if script_path:
+                    segments.append(
+                        Segment(command_lines + 1, len(text.splitlines()), Path(script_path), 1)
+                    )
                 assets.append(
                     Asset(
                         asset_id=f"hook:{event}#{index}",
@@ -99,7 +106,8 @@ def _extract(
                             "script_text": script_text,
                         },
                         # Analyzers scan the declared command and any resolved script.
-                        text=command + ("\n" + script_text if script_text else ""),
+                        text=text,
+                        segments=segments,
                         source=f"{source} [{scope}]",
                     )
                 )
@@ -115,29 +123,23 @@ def discover(context: DiscoveryContext) -> list[Asset]:
     if context.user_scope:
         settings_paths = [*plat.claude_settings_files(home), *settings_paths]
     for path in settings_paths:
-        if not path.is_file():
-            continue
-        if not is_readable(path):
-            context.record_unreadable(path, "permission denied")
-            continue
-        data = read_json(path)
-        if isinstance(data, dict):
+        document = context.load_json(path)
+        if document and isinstance(document.data, dict):
             scope = "user" if str(path).startswith(str(plat.claude_user_dir(home))) else "project"
-            assets.extend(_extract(data.get("hooks"), path, scope, base_dirs))
+            assets.extend(_extract(document.data.get("hooks"), path, scope, base_dirs, context))
 
     # Plugin-shipped hooks live under the user's plugin directory.
     plugins_root = plat.plugins_dir(home) / "marketplaces"
     if context.user_scope and plugins_root.is_dir():
         for hooks_file in plugins_root.glob("*/plugins/*/hooks/hooks.json"):
-            if hooks_file.is_symlink() or not is_readable(hooks_file):
+            document = context.load_json(hooks_file, follow_symlink=False)
+            if document is None or not isinstance(document.data, dict):
                 continue
-            data = read_json(hooks_file)
-            if not isinstance(data, dict):
-                continue
+            data = document.data
             plugin_name = hooks_file.parent.parent.name
             block = data.get("hooks") if isinstance(data.get("hooks"), dict) else data
             assets.extend(
-                _extract(block, hooks_file, f"plugin:{plugin_name}", [hooks_file.parent])
+                _extract(block, hooks_file, f"plugin:{plugin_name}", [hooks_file.parent], context)
             )
 
     return assets

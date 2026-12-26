@@ -277,8 +277,9 @@ def render(report: ScanReport, console: Console | None = None, verbose: bool = F
         out.rule("[bold yellow]Not scanned — coverage is incomplete", style="yellow")
         out.print(
             Text(
-                f"  {len(metadata.unreadable_paths)} discovered path(s) were unreadable or "
-                "over the size cap and were NOT analyzed. The score does not cover them.",
+                f"  {len(metadata.unreadable_paths)} discovered path(s) were unreadable, "
+                "unparseable or over the size cap and were NOT fully analyzed. The score does "
+                "not cover them.",
                 "yellow",
             )
         )

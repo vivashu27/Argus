@@ -800,7 +800,6 @@ class DestructiveOperations(Check):
                         "Server configuration contains destructive command patterns.",
                         [
                             self.evidence(
-                                path=asset.path,
                                 asset=asset,
                                 line=m.line,
                                 snippet=m.context,

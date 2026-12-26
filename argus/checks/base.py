@@ -151,18 +151,23 @@ class Check(ABC):
         key: str | None = None,
         snippet: str | None = None,
         reason: str = "",
-        asset: Any = None,
+        asset: Asset | None = None,
     ) -> Evidence:
         """Build an evidence item. ``snippet`` must already be redacted.
 
-        Passing ``asset`` lets a finding about a configuration key resolve to the
-        line that key sits on, so "permissions.allow is too broad" opens on the rule
-        rather than the top of the file. Only where the scanned text is the file byte
-        for byte: a synthesised MCP config would give an offset into a reconstruction,
-        which points at nothing the reader can open.
+        With ``asset``, ``line`` is a line of ``asset.text`` and is resolved to the real
+        file and line behind it, replacing ``path``.
+
+        With ``asset`` and only a ``key``, a finding about a configuration key resolves
+        to the line that key sits on, so "permissions.allow is too broad" opens on the
+        rule rather than the top of the file. Only where the scanned text is the file
+        byte for byte: a synthesised MCP config would give an offset into a
+        reconstruction, which points at nothing the reader can open.
         """
-        if line is None and key and asset is not None and getattr(asset, "text_is_verbatim", False):
-            line = locate_key(getattr(asset, "text", None) or "", key)
+        if asset is not None and line is not None:
+            path, line = asset.locate(line)
+        elif key and asset is not None and asset.text_is_verbatim:
+            line = locate_key(asset.text or "", key)
         return Evidence(
             path=str(path) if path is not None else None,
             line=line if line else None,
@@ -183,15 +188,16 @@ def _merge_same_line(evidence: list[Evidence]) -> list[Evidence]:
     Items merge when they sit on the same line and one snippet contains the other (a
     URL quoted from the line, a truncated copy of it). Key-located items never merge
     by containment: ``Bash`` and ``Bash(*)`` are different rules on one JSON line.
+    Where no line is known, only the snippets can show that two items are one line.
     """
     merged: list[Evidence] = []
     for item in evidence:
         for index, previous in enumerate(merged):
-            if not item.line or (item.path, item.line, item.key) != (
-                previous.path, previous.line, previous.key
-            ):
+            if (item.path, item.line, item.key) != (previous.path, previous.line, previous.key):
                 continue
             a, b = previous.snippet or "", item.snippet or ""
+            if not item.line and (item.key or not a or not b):
+                continue
             if a != b and (item.key or (a not in b and b not in a)):
                 continue
             reason = previous.reason

@@ -82,13 +82,17 @@ def selection(
     include_set = {i.strip().upper() for i in include_ids} if include_ids else None
     exclude_set = {e.strip().upper() for e in exclude_ids} if exclude_ids else set()
 
+    def named(meta: CheckMeta, ids: set[str]) -> bool:
+        """By check ID or AASB number, the two forms ``get_check`` accepts."""
+        return meta.check_id in ids or meta.aasb in ids
+
     def wanted(meta: CheckMeta) -> bool:
         return (
             (target_set is None or bool(meta.applies_to & target_set))
             and (category_set is None or meta.category in category_set)
             and (level is None or meta.aasb_level <= level)
-            and (include_set is None or meta.check_id in include_set)
-            and meta.check_id not in exclude_set
+            and (include_set is None or named(meta, include_set))
+            and not named(meta, exclude_set)
         )
 
     return wanted

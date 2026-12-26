@@ -247,7 +247,6 @@ class SkillPromptInjection(Check):
                         f"Potential prompt injection detected — {len(actionable)} pattern(s) matched.",
                         [
                             self.evidence(
-                                path=asset.path,
                                 asset=asset,
                                 line=m.line,
                                 snippet=m.context,

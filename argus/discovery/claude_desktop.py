@@ -6,9 +6,7 @@ so paths come from :mod:`argus.discovery.platform` rather than being hardcoded.
 
 from __future__ import annotations
 
-from ..core.exceptions import ArgusError
 from ..core.models import Asset, Target
-from ..core.safe_io import is_readable, read_json, read_text
 from . import platform as plat
 from .base import DiscoveryContext
 
@@ -23,45 +21,26 @@ def discover(context: DiscoveryContext) -> list[Asset]:
         return assets
     context.record_root(config_path.parent)
 
-    if not is_readable(config_path):
-        context.record_unreadable(config_path, "permission denied")
+    document = context.load_json(config_path)
+    if document is None:
         return assets
 
-    data = read_json(config_path)
-    try:
-        raw = read_text(config_path)
-    except (OSError, ValueError, ArgusError):
-        raw = ""
-
-    if not isinstance(data, dict):
-        assets.append(
-            Asset(
-                asset_id="claude-desktop:config",
-                target=Target.CLAUDE_DESKTOP,
-                path=config_path,
-                data={"config": {}, "malformed": True},
-                text=raw,
-                text_is_verbatim=True,
-                source=str(config_path),
-            )
-        )
-        return assets
-
-    preferences = data.get("preferences") if isinstance(data.get("preferences"), dict) else {}
+    malformed = not isinstance(document.data, dict)
+    config = {} if malformed else document.data
+    preferences = config.get("preferences")
+    servers = config.get("mcpServers")
     assets.append(
         Asset(
             asset_id="claude-desktop:config",
             target=Target.CLAUDE_DESKTOP,
             path=config_path,
             data={
-                "config": data,
-                "preferences": preferences,
-                "mcp_server_names": sorted((data.get("mcpServers") or {}).keys())
-                if isinstance(data.get("mcpServers"), dict)
-                else [],
-                "malformed": False,
+                "config": config,
+                "preferences": preferences if isinstance(preferences, dict) else {},
+                "mcp_server_names": sorted(servers) if isinstance(servers, dict) else [],
+                "malformed": malformed,
             },
-            text=raw,
+            text=document.text,
             text_is_verbatim=True,
             source=str(config_path),
         )
