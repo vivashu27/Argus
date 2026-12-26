@@ -59,7 +59,8 @@ def _inventory(skill_dir: Path, context: DiscoveryContext) -> dict[str, Any]:
     files = sorted(
         skill_dir / path.relative_to(root)
         for path in iter_files(
-            skill_dir, max_depth=sys.maxsize, max_files=MAX_SKILL_FILES + 1, skip_dirs=SKIP_DIRS
+            skill_dir, max_depth=sys.maxsize, max_files=MAX_SKILL_FILES + 1, skip_dirs=SKIP_DIRS,
+            on_error=context.record_unreadable,
         )
     )
     paths = [path for path in files if path.suffix.lower() in SCRIPT_SUFFIXES]
@@ -91,7 +92,8 @@ def _inventory(skill_dir: Path, context: DiscoveryContext) -> dict[str, Any]:
         except FileTooLargeError:
             continue  # Too big to be a published file; scripts this size are recorded above.
         except OSError as exc:
-            context.record_unreadable(path, str(exc))
+            if path.suffix.lower() not in SCRIPT_SUFFIXES:  # load_text recorded those
+                context.record_unreadable(path, exc.strerror or str(exc))
     return {
         "scripts": scripts,
         "programs": programs,

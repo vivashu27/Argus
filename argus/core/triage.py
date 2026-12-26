@@ -70,7 +70,7 @@ def fingerprint_record(record: dict[str, Any]) -> str:
     else:
         # Some findings carry no evidence; the detail is then all that identifies them.
         parts.append(str(record.get("detail", "")))
-    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8", "backslashreplace")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)

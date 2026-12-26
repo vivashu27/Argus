@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -149,8 +150,12 @@ def iter_files(
     suffixes: tuple[str, ...] | None = None,
     max_files: int = 5000,
     skip_dirs: frozenset[str] = SKIP_DIRS,
+    on_error: Callable[[Path, str], None] | None = None,
 ) -> list[Path]:
-    """Depth-limited, symlink-safe walk. Never descends outside ``root``."""
+    """Depth-limited, symlink-safe walk. Never descends outside ``root``.
+
+    ``on_error`` is told of each folder that could not be listed.
+    """
     if not root.is_dir():
         return []
     found: list[Path] = []
@@ -162,7 +167,9 @@ def iter_files(
             continue
         try:
             entries = list(current.iterdir())
-        except (OSError, PermissionError):
+        except OSError as exc:
+            if on_error is not None:
+                on_error(current, exc.strerror or str(exc))
             continue
         for entry in entries:
             if entry.is_symlink():

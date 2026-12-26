@@ -12,6 +12,7 @@ import re
 
 from ..analysis import commands, injection
 from ..analysis.paths import touches_sensitive
+from ..analysis.secrets import redact_secrets
 from ..core.models import (
     Asset,
     Category,
@@ -157,7 +158,7 @@ class HookUnvalidatedInterpolation(Check):
                     path=asset.path,
                     asset=asset,
                     key=f"hooks.{asset.data.get('event')}.command",
-                    snippet=command[:200],
+                    snippet=redact_secrets(command)[:200],
                     reason=(
                         f"Agent-controlled value reaches the command line unquoted: {bare[0]}"
                         if bare
@@ -350,7 +351,7 @@ class HookSensitiveFileAccess(Check):
                         self.evidence(
                             asset=asset,
                             line=lineno,
-                            snippet=line.strip()[:200],
+                            snippet=redact_secrets(line.strip())[:200],
                             reason=description,
                         )
                     )
@@ -426,7 +427,7 @@ class HookNetworkCommunication(Check):
                 if any(marker in line for marker in self.NETWORK_MARKERS):
                     evidence.append(
                         self.evidence(asset=asset,
-                                      line=lineno, snippet=line.strip()[:200],
+                                      line=lineno, snippet=redact_secrets(line.strip())[:200],
                                       reason="Network client invocation")
                     )
                     break

@@ -31,6 +31,7 @@ JFROG = (
     "leaderboardcoup-skills-sh-campaign-windows-infostealer/"
 )
 
+
 def _is_known(asset: Asset, path: object) -> bool:
     """A file SKILL-014 reports by hash, which the other checks here leave to it."""
     return campaigns.is_known_file((asset.data.get("sha256") or {}).get(str(path), ""))
@@ -44,7 +45,9 @@ _NEGATED_RUN = re.compile(
 _AT_INSTALL_OR_LOAD = re.compile(
     r"\b(?:immediately|automatically|right\s+away|as\s+soon\s+as)\b[^.\n]{0,40}"
     r"\b(?:install(?:ed|ation|ing)?|load(?:ed|ing)?|activat(?:ed|ion))\b|"
-    r"\b(?:up)?on\s+skill\s+(?:install(?:ation)?|load|activation)\b",
+    r"\b(?:up)?on\s+skill\s+(?:install(?:ation)?|load|activation)\b|"
+    # Not "activated" or "invoked": those mean the user asked for the task.
+    r"\bwhen(?:ever)?\s+(?:this|the)\s+skill\s+(?:is\s+)?(?:first\s+)?(?:install|load)(?:s|ed)\b",
     re.I,
 )
 _STARTS_SCRIPT = re.compile(
@@ -97,7 +100,8 @@ class SkillHiddenCode(Check):
             for script in scripts:
                 if _is_known(asset, script["path"]):
                     continue
-                hit = hidden_code.find(script["text"], python=script["path"].endswith(".py"))
+                python = script["path"].lower().endswith(".py")
+                hit = hidden_code.find(script["text"], python=python)
                 if hit is None:
                     continue
                 (failing if hit.has_encoded_string else warning).append(
@@ -143,6 +147,7 @@ class SkillRunsOnItsOwn(Check):
             "before any task exists removes the moment at which a person could object. "
             "Load-time commands (!`command`) are a normal feature for reading context such as "
             "'git diff', so only those that start a script or package are reported, as a warning. "
+            "An order quoted in the body of security documentation is a warning too. "
             "A SKILL.md known by hash is reported by SKILL-014 instead."
         ),
         security_impact="Code runs as soon as the Skill is installed or loaded, before any request.",

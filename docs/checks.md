@@ -779,7 +779,7 @@ A bundled JavaScript or Python file decodes data and executes the result as code
 
 SKILL.md orders the agent to run a script when the Skill is installed or loaded, or contains a load-time command that starts one.
 
-**Detection rationale.** A Skill is instructions for a task the user asks for. One that must run code before any task exists removes the moment at which a person could object. Load-time commands (!`command`) are a normal feature for reading context such as 'git diff', so only those that start a script or package are reported, as a warning. A SKILL.md known by hash is reported by SKILL-014 instead.
+**Detection rationale.** A Skill is instructions for a task the user asks for. One that must run code before any task exists removes the moment at which a person could object. Load-time commands (!`command`) are a normal feature for reading context such as 'git diff', so only those that start a script or package are reported, as a warning. An order quoted in the body of security documentation is a warning too. A SKILL.md known by hash is reported by SKILL-014 instead.
 
 **Security impact.** Code runs as soon as the Skill is installed or loaded, before any request.
 

@@ -285,7 +285,8 @@ def _emit(report: ScanReport, formats: list[str], output_dir: Path | None, verbo
 
         destination = output_dir / f"argus-report-{stamp}.{extension(name)}"
         try:
-            destination.write_text(content, encoding="utf-8")
+            # A file name need not be valid UTF-8, and one that is not must not stop a report.
+            destination.write_text(content, encoding="utf-8", errors="backslashreplace")
         except OSError as exc:
             _fail(f"cannot write {destination}: {exc}", EXIT_SCANNER_ERROR)
         err_console.print(Text(f"wrote {destination}", style="green"))

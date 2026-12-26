@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..analysis import commands, injection, secrets
 from ..analysis.paths import is_test_file, touches_sensitive
+from ..analysis.secrets import redact_secrets
 from ..core.models import (
     Asset,
     Category,
@@ -203,7 +204,8 @@ class PluginShellExecution(Check):
                 for lineno, line in enumerate(entry["text"].splitlines(), start=1):
                     if any(marker in line for marker in self.SHELL_CALLS):
                         evidence.append(
-                            self.evidence(path=entry["path"], line=lineno, snippet=line.strip()[:200],
+                            self.evidence(path=entry["path"], line=lineno,
+                                          snippet=redact_secrets(line.strip())[:200],
                                           reason="Invokes a subprocess or shell")
                         )
                         break
@@ -254,7 +256,8 @@ class PluginSensitiveFilesystem(Check):
                     if hit:
                         hits.append(
                             self.evidence(path=entry["path"], line=lineno,
-                                          snippet=line.strip()[:200], reason=description)
+                                          snippet=redact_secrets(line.strip())[:200],
+                                          reason=description)
                         )
                 if hits:
                     hit_files += 1

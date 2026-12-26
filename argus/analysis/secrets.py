@@ -17,7 +17,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from .redaction import is_placeholder, redact, truncate
+from .redaction import ELLIPSIS, is_placeholder, redact, truncate
 
 #: Values below this entropy are almost never real credentials.
 ENTROPY_THRESHOLD = 3.6
@@ -177,6 +177,50 @@ def _is_local_credential_url(line: str, value: str) -> bool:
     return False
 
 
+#: The rest of a private key: the pattern matches only its first line.
+_PRIVATE_KEY_BODY = re.compile(
+    r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(?=-----END|\Z)", re.DOTALL
+)
+
+
+def redact_secrets(text: str) -> str:
+    """``text`` with every credential :func:`scan_text` recognises cut to a stub.
+
+    For quoting a line that was matched for another reason. Redact before shortening:
+    a credential cut in half no longer looks like one.
+    """
+    def stub(value: str) -> str:
+        return value if is_placeholder(value) else redact(value)
+
+    def assignment(match: re.Match[str]) -> str:
+        value = match.group("value").strip().strip("\"'")
+        if not _is_generic_credential(match.group("key"), value):
+            return match.group(0)
+        return match.group(0).replace(value, redact(value))
+
+    text = _PRIVATE_KEY_BODY.sub(rf"\1{ELLIPSIS}", text)
+    for pattern in HIGH_CONFIDENCE:
+        if pattern.kind != "private_key":
+            text = pattern.regex.sub(
+                lambda m: m.group(0).replace(m.group(1), stub(m.group(1))), text
+            )
+    return GENERIC_ASSIGNMENT.sub(assignment, text)
+
+
+def _is_generic_credential(key: str, value: str) -> bool:
+    """Whether ``key = value`` holds a literal credential, not a reference or code."""
+    return not (
+        len(value) < MIN_GENERIC_LENGTH
+        or INDIRECTION.match(value)
+        or is_placeholder(value)
+        or _looks_like_path_or_url(value)
+        or _looks_like_code(value)
+        or _SOURCE_FILE_KEY.search(key)
+        or _NON_CREDENTIAL_KEY.search(key)
+        or shannon_entropy(value) < ENTROPY_THRESHOLD
+    )
+
+
 #: Lines longer than this are not scanned. Callers that must not leak an unscanned
 #: line (review payloads) have to drop such lines themselves.
 MAX_SCAN_LINE = 4000
@@ -228,15 +272,7 @@ def scan_text(text: str, *, max_findings: int = 50) -> list[SecretMatch]:
         for match in GENERIC_ASSIGNMENT.finditer(line):
             key = match.group("key")
             value = match.group("value").strip().strip("\"'")
-            if len(value) < MIN_GENERIC_LENGTH:
-                continue
-            if INDIRECTION.match(value) or is_placeholder(value):
-                continue
-            if _looks_like_path_or_url(value) or _looks_like_code(value):
-                continue
-            if _SOURCE_FILE_KEY.search(key) or _NON_CREDENTIAL_KEY.search(key):
-                continue
-            if shannon_entropy(value) < ENTROPY_THRESHOLD:
+            if not _is_generic_credential(key, value):
                 continue
             if any(m.line == lineno and m.confidence == "HIGH" for m in matches):
                 continue  # already reported structurally on this line

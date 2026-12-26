@@ -68,8 +68,13 @@ def redact_line(line: str, secrets: list[str]) -> str:
 
 
 def truncate(text: str, limit: int = 200) -> str:
-    """Bound an evidence snippet so a hostile file cannot flood a report."""
-    collapsed = " ".join(str(text).split())
+    """Bound an evidence snippet so a hostile file cannot flood a report.
+
+    Credentials are redacted first: one cut in half would no longer be recognised.
+    """
+    from .secrets import redact_secrets  # secrets imports this module
+
+    collapsed = redact_secrets(" ".join(str(text).split())[:4000])
     if len(collapsed) <= limit:
         return collapsed
     return collapsed[:limit] + ELLIPSIS

@@ -9,6 +9,7 @@ import re
 
 from ..analysis import commands, injection, secrets
 from ..analysis.paths import touches_sensitive
+from ..analysis.secrets import redact_secrets
 from ..core.models import (
     Asset,
     Category,
@@ -159,7 +160,7 @@ class SkillSensitiveFilesystem(Check):
                             self.evidence(
                                 path=path,
                                 line=lineno,
-                                snippet=line.strip()[:200],
+                                snippet=redact_secrets(line.strip())[:200],
                                 reason=description,
                             )
                         )
@@ -513,7 +514,8 @@ class SkillNetworkAccess(Check):
                     if NETWORK_CALL.search(line):
                         evidence.append(
                             self.evidence(path=script["path"], line=lineno,
-                                          snippet=line.strip()[:200], reason="HTTP client call")
+                                          snippet=redact_secrets(line.strip())[:200],
+                                          reason="HTTP client call")
                         )
             if evidence and not declared_network:
                 findings.append(
@@ -646,7 +648,8 @@ class SkillCredentialDirectoryAccess(Check):
                     if hit:
                         evidence.append(
                             self.evidence(path=script["path"], line=lineno,
-                                          snippet=line.strip()[:200], reason=description)
+                                          snippet=redact_secrets(line.strip())[:200],
+                                          reason=description)
                         )
             if evidence:
                 findings.append(
