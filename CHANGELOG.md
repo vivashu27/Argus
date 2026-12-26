@@ -5,6 +5,46 @@ All notable changes to Argus are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-26
+
+In December 2026 thousands of malicious Skills reached the top of the skills.sh
+leaderboard and installed an infostealer
+([JFrog's research](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/)).
+A harmless copy of their structure scored 100/100 in Argus 1.4.0. It now fails.
+
+### Added
+
+- **SKILL-011** fails a script that decodes a long encoded string and runs it. Without
+  the string in the same file it warns.
+- **SKILL-012** fails a Skill that orders the agent to run a script when it is installed
+  or loaded, and warns on a `!` load-time command that starts a script or package.
+- **SKILL-013** warns on compiled programs, recognised by content as well as name, and on
+  a bundled `node_modules` folder.
+- **SKILL-014** fails on file hashes and attacker-owned hosts published for the campaign.
+  It says when a leftover decoy suggests the malware has already run.
+- **Skills in `.agents`, `.cursor` and `.opencode` are found**, in the project and in the
+  home folder.
+
+### Changed — action may be needed
+
+- **Scores can drop, because more of each Skill is read.** `.mjs`, `.cjs`, `.mts`,
+  `.cts`, `.bat` and `.cmd` files and folders such as `node_modules`, `dist` and `vendor`
+  were skipped, as was anything more than three folders deep. The existing `SKILL-*` checks
+  now see them.
+- **The benchmark is now AASB v1.1**, with 75 checks instead of 71. No ID was renumbered.
+
+### Fixed
+
+- **Credentials could appear unredacted in a report** when they sat on a line quoted for
+  another reason, such as a `curl` command holding a token. This affected Skill, hook and
+  instruction checks. Every quoted line is now redacted. If you shared a report made by an
+  earlier version, check it. A triage entry for such a finding has to be made again.
+- **A file name that is not valid UTF-8 no longer stops a report from being written.**
+- **A folder inside a Skill that cannot be opened is listed as unread** instead of being
+  skipped silently.
+- **A Skill with more than 50 scripts had the rest ignored silently.** The limit is now
+  500, and a Skill above it is listed as not fully analyzed.
+
 ## [1.4.0] — 2026-12-26
 
 Files and components that Argus skipped without saying so. One unreadable file could
@@ -181,7 +221,8 @@ again. Scores rise for any environment that had them.
 Initial release: the AASB v1.0 benchmark, custom `.argus` rules, triage, LLM review,
 and terminal, JSON, YAML, CSV, Markdown, HTML and SARIF reports.
 
-[Unreleased]: https://github.com/vivashu27/Argus/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/vivashu27/Argus/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/vivashu27/Argus/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/vivashu27/Argus/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/vivashu27/Argus/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/vivashu27/Argus/compare/v1.2.0...v1.2.1
